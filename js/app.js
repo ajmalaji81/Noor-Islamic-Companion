@@ -438,8 +438,61 @@ function tickEverySecond() {
   });
 }
 
+let deferredInstallPrompt = null;
+
+function setupPwaInstall() {
+  const installBtn = document.getElementById('btn-install-app');
+  if (!installBtn) return;
+
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+
+  if (isStandalone) {
+    installBtn.hidden = true;
+    return;
+  }
+
+  // Show subtle install button on mobile/Android/Chrome so user can install anytime
+  const isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (isMobileUa) {
+    installBtn.hidden = false;
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installBtn.hidden = false;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    installBtn.hidden = true;
+    showToast('Noor installed on your device!');
+  });
+
+  installBtn.addEventListener('click', async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        installBtn.hidden = true;
+      }
+      deferredInstallPrompt = null;
+      return;
+    }
+    const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    showToast(
+      isIos
+        ? 'Tap Share (↑) → "Add to Home Screen" to install Noor'
+        : 'In Chrome tap ⋮ Menu → "Install App" or "Add to Home screen"'
+    );
+  });
+}
+
 function init() {
   applyTheme();
+  setupPwaInstall();
 
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
     updateState((s) => {

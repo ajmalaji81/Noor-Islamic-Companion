@@ -1,8 +1,11 @@
-const CACHE_NAME = 'noor-app-v6';
+const CACHE_NAME = 'noor-app-v7';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
   '/css/styles.css',
   '/js/app.js',
   '/js/prayer-calc.js',
