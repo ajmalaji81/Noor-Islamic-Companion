@@ -2,25 +2,47 @@ import { KAABA_COORDS, getQiblaInfo } from '../prayer-calc.js';
 import { escapeHtml } from './home.js';
 
 let activeDeviceHeading = null;
+let smoothedHeading = null;
+let continuousDialRotation = null;
 let manualHeadingOffset = 0;
 let sensorActive = false;
-let orientationListener = null;
+let hasAbsoluteSensor = false;
+let absListener = null;
+let relListener = null;
+let compassRafId = null;
+let sensorStartTime = 0;
+let wasAligned = false;
 
 export function cleanupQiblaSensors() {
-  if (orientationListener && typeof window !== 'undefined') {
-    window.removeEventListener('deviceorientationabsolute', orientationListener, true);
-    window.removeEventListener('deviceorientation', orientationListener, true);
-    orientationListener = null;
+  if (typeof window !== 'undefined') {
+    if (absListener) window.removeEventListener('deviceorientationabsolute', absListener, true);
+    if (relListener) window.removeEventListener('deviceorientation', relListener, true);
   }
+  absListener = null;
+  relListener = null;
   sensorActive = false;
+  hasAbsoluteSensor = false;
+  if (compassRafId != null) {
+    cancelAnimationFrame(compassRafId);
+    compassRafId = null;
+  }
+}
+
+function normalizeDeg(deg) {
+  return ((deg % 360) + 360) % 360;
+}
+
+function shortestAngleDiff(fromDeg, toDeg) {
+  return ((toDeg - fromDeg + 540) % 360) - 180;
 }
 
 export function renderQiblaView({ state }) {
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
   const heading = activeDeviceHeading !== null ? activeDeviceHeading : manualHeadingOffset;
-  const relativeAngle = ((qibla.bearing - heading) % 360 + 360) % 360;
+  const relativeAngle = normalizeDeg(qibla.bearing - heading);
   const diffFromZero = relativeAngle > 180 ? 360 - relativeAngle : relativeAngle;
   const isAligned = diffFromZero <= 5;
+  const dialRot = continuousDialRotation !== null ? continuousDialRotation : -heading;
 
   return `
     <div class="view-stack">
@@ -55,7 +77,7 @@ export function renderQiblaView({ state }) {
               <circle cx="160" cy="160" r="118" fill="none" stroke="currentColor" stroke-opacity="0.12" stroke-dasharray="4 6" />
 
               <!-- Rotating compass dial -->
-              <g id="compass-dial" transform="rotate(${-heading} 160 160)">
+              <g id="compass-dial" transform="rotate(${dialRot.toFixed(2)} 160 160)">
                 ${buildCompassTicks()}
                 <text x="160" y="38" text-anchor="middle" class="compass-cardinal is-north">N</text>
                 <text x="284" y="165" text-anchor="middle" class="compass-cardinal">E</text>
@@ -134,27 +156,77 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast }) {
   const readoutEl = root.querySelector('#heading-readout');
   const slider = root.querySelector('#manual-heading-slider');
 
-  const updateCompassUI = (heading) => {
-    const h = ((heading % 360) + 360) % 360;
-    if (dial) dial.setAttribute('transform', `rotate(${-h} 160 160)`);
-    if (readoutEl) readoutEl.textContent = `${Math.round(h)}°`;
-    if (slider) slider.value = Math.round(h);
+  let lastUiRounded = -1;
+  let lastStatusText = '';
 
-    const relative = ((qibla.bearing - h) % 360 + 360) % 360;
-    const diff = relative > 180 ? 360 - relative : relative;
-    const aligned = diff <= 5;
-    if (statusEl) {
-      statusEl.classList.toggle('is-aligned', aligned);
-      statusEl.textContent = aligned
-        ? '✓ Facing Qibla Direction'
-        : `Turn ${relative <= 180 ? 'Right' : 'Left'} ${Math.round(diff)}° toward Qibla`;
+  const applyDialAndText = (headingDeg, instant = false) => {
+    const h = normalizeDeg(headingDeg);
+    if (continuousDialRotation === null || instant) {
+      continuousDialRotation = -h;
+    } else {
+      const currentVisualHeading = normalizeDeg(-continuousDialRotation);
+      const stepDelta = shortestAngleDiff(currentVisualHeading, h);
+      continuousDialRotation -= stepDelta;
     }
+
+    if (dial) {
+      dial.setAttribute('transform', `rotate(${continuousDialRotation.toFixed(2)} 160 160)`);
+    }
+
+    const rounded = Math.round(h) % 360;
+    if (rounded !== lastUiRounded) {
+      lastUiRounded = rounded;
+      if (readoutEl) readoutEl.textContent = `${rounded}°`;
+      if (slider) slider.value = rounded;
+    }
+
+    const relative = normalizeDeg(qibla.bearing - h);
+    const diff = relative > 180 ? 360 - relative : relative;
+
+    // Hysteresis prevents rapid flicker when hovering near +-5 degrees
+    if (!wasAligned && diff <= 5) wasAligned = true;
+    else if (wasAligned && diff > 7) wasAligned = false;
+
+    const statusText = wasAligned
+      ? '✓ Facing Qibla Direction'
+      : `Turn ${relative <= 180 ? 'Right' : 'Left'} ${Math.round(diff)}° toward Qibla`;
+
+    if (statusEl && statusText !== lastStatusText) {
+      lastStatusText = statusText;
+      statusEl.classList.toggle('is-aligned', wasAligned);
+      statusEl.textContent = statusText;
+    }
+  };
+
+  const startCompassSmoothingLoop = () => {
+    if (compassRafId != null) cancelAnimationFrame(compassRafId);
+    const step = () => {
+      if (!sensorActive) {
+        compassRafId = null;
+        return;
+      }
+      if (activeDeviceHeading !== null) {
+        if (smoothedHeading === null) {
+          smoothedHeading = activeDeviceHeading;
+        } else {
+          const delta = shortestAngleDiff(smoothedHeading, activeDeviceHeading);
+          // Deadband (< 0.25 deg) + smooth low-pass filter eliminates magnetometer jitter
+          if (Math.abs(delta) > 0.25) {
+            smoothedHeading = normalizeDeg(smoothedHeading + delta * 0.14);
+          }
+        }
+        applyDialAndText(smoothedHeading, false);
+      }
+      compassRafId = requestAnimationFrame(step);
+    };
+    compassRafId = requestAnimationFrame(step);
   };
 
   slider?.addEventListener('input', (e) => {
     activeDeviceHeading = null;
+    smoothedHeading = null;
     manualHeadingOffset = Number(e.target.value);
-    updateCompassUI(manualHeadingOffset);
+    applyDialAndText(manualHeadingOffset, true);
   });
 
   root.querySelector('#btn-qibla-gps')?.addEventListener('click', () => detectGpsLocation());
@@ -186,25 +258,61 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast }) {
       return;
     }
 
-    orientationListener = (event) => {
+    const extractHeading = (event) => {
       let heading = null;
-      if (typeof event.webkitCompassHeading === 'number') {
+      if (typeof event.webkitCompassHeading === 'number' && !Number.isNaN(event.webkitCompassHeading)) {
         heading = event.webkitCompassHeading;
-      } else if (event.alpha !== null) {
-        heading = 360 - event.alpha;
+      } else if (event.alpha !== null && !Number.isNaN(event.alpha)) {
+        const screenAngle =
+          (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.angle === 'number')
+            ? screen.orientation.angle
+            : (typeof window.orientation === 'number' ? window.orientation : 0);
+        heading = 360 - event.alpha + screenAngle;
       }
-      if (heading !== null && !Number.isNaN(heading)) {
-        activeDeviceHeading = heading;
-        updateCompassUI(heading);
+      return heading !== null ? normalizeDeg(heading) : null;
+    };
+
+    hasAbsoluteSensor = false;
+    sensorStartTime = Date.now();
+    smoothedHeading = null;
+
+    // Authoritative absolute orientation listener (North-referenced)
+    absListener = (event) => {
+      const h = extractHeading(event);
+      if (h !== null) {
+        hasAbsoluteSensor = true;
+        activeDeviceHeading = h;
       }
     };
 
-    window.addEventListener('deviceorientationabsolute', orientationListener, true);
-    window.addEventListener('deviceorientation', orientationListener, true);
+    // Fallback listener: only used if browser does NOT emit absolute events after 400ms
+    relListener = (event) => {
+      if (hasAbsoluteSensor) return;
+      if (typeof event.webkitCompassHeading === 'number' || event.absolute === true) {
+        const h = extractHeading(event);
+        if (h !== null) {
+          hasAbsoluteSensor = true;
+          activeDeviceHeading = h;
+        }
+        return;
+      }
+      if (Date.now() - sensorStartTime > 400) {
+        const h = extractHeading(event);
+        if (h !== null) activeDeviceHeading = h;
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', absListener, true);
+    window.addEventListener('deviceorientation', relListener, true);
     sensorActive = true;
     sensorBtn.textContent = '📡 Live Sensor On';
-    showToast('Compass sensor listening (tilt phone flat)');
+    startCompassSmoothingLoop();
+    showToast('Compass sensor listening (hold phone flat)');
   });
+
+  if (sensorActive) {
+    startCompassSmoothingLoop();
+  }
 }
 
 function buildCompassTicks() {
