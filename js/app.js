@@ -1,0 +1,469 @@
+import {
+  computePrayerTimes,
+  formatCountdown,
+  getPrayerProgress,
+  getZonedParts,
+  haversineKm
+} from './prayer-calc.js';
+import { alarmEngine } from './alarm.js';
+import { WORLD_CITIES } from './data/cities.js';
+import { renderHomeView, bindHomeEvents, formatClock, escapeHtml } from './views/home.js';
+import { renderPrayersView, bindPrayersEvents } from './views/prayers.js';
+import { renderQiblaView, bindQiblaEvents, cleanupQiblaSensors } from './views/qibla.js';
+import { renderQuranView, bindQuranEvents, stopQuranAudio } from './views/quran.js';
+import { renderRakatView, bindRakatEvents } from './views/rakat.js';
+import { renderDuasView, bindDuasEvents } from './views/duas.js';
+import { renderTasbihView, bindTasbihEvents } from './views/tasbih.js';
+import { renderQuotesView, bindQuotesEvents } from './views/quotes.js';
+import { renderMosquesView, bindMosquesEvents } from './views/mosques.js';
+
+const STORAGE_KEY = 'noor_islamic_app_v1';
+
+const NAV_ITEMS = [
+  { id: 'home', label: 'Home', icon: '🌙' },
+  { id: 'prayers', label: 'Prayer & Alarm', icon: '⏰' },
+  { id: 'qibla', label: 'Qibla', icon: '🧭' },
+  { id: 'quran', label: 'Quran', icon: '📖' },
+  { id: 'rakat', label: 'Rakat', icon: '🕌' },
+  { id: 'duas', label: 'Duas', icon: '🤲' },
+  { id: 'tasbih', label: 'Tasbih', icon: '📿' },
+  { id: 'quotes', label: 'Quotes', icon: '✨' },
+  { id: 'mosques', label: 'Mosques', icon: '📍' }
+];
+
+function createDefaultState() {
+  const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Dubai';
+  const matchedCity =
+    WORLD_CITIES.find((c) => c.timeZone === browserTz) ||
+    WORLD_CITIES.find((c) => c.name === 'Dubai') ||
+    WORLD_CITIES[0];
+
+  const defaultPlace = {
+    name: matchedCity.name,
+    country: matchedCity.country,
+    lat: matchedCity.lat,
+    lng: matchedCity.lng,
+    timeZone: matchedCity.timeZone,
+    source: 'city'
+  };
+
+  const savedDefaults = [
+    defaultPlace,
+    WORLD_CITIES.find((c) => c.name === 'Makkah'),
+    WORLD_CITIES.find((c) => c.name === 'Madinah'),
+    WORLD_CITIES.find((c) => c.name === 'London'),
+    WORLD_CITIES.find((c) => c.name === 'New York')
+  ]
+    .filter(Boolean)
+    .filter((city, idx, arr) => arr.findIndex((x) => x.name === city.name) === idx)
+    .map((c) => ({
+      name: c.name,
+      country: c.country,
+      lat: c.lat,
+      lng: c.lng,
+      timeZone: c.timeZone,
+      method: c.method
+    }));
+
+  return {
+    theme: 'light',
+    activeView: 'home',
+    location: defaultPlace,
+    savedPlaces: savedDefaults,
+    prayerSettings: {
+      method: matchedCity.method || 'MWL',
+      asrMethod: 'Standard',
+      highLatRule: 'AngleBased',
+      timeFormat: '12',
+      offsets: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }
+    },
+    alarms: {
+      masterEnabled: true,
+      soundPreset: 'azaan-short',
+      preReminderMinutes: 0,
+      prayers: {
+        fajr: true,
+        sunrise: false,
+        dhuhr: true,
+        asr: true,
+        maghrib: true,
+        isha: true
+      }
+    },
+    quran: {
+      lastSurah: 1,
+      lastAyah: 1,
+      arabicSize: 30,
+      showTransliteration: true,
+      translationEdition: 'en.sahih',
+      highlightStyle: 'text',
+      highlightColor: '#0e7a65',
+      bookmarks: []
+    },
+    tasbih: {
+      activePresetId: 'fatimah',
+      count: 0,
+      target: 33,
+      cycles: 0,
+      todayCount: 0,
+      todayDate: new Date().toISOString().slice(0, 10),
+      totalCount: 0,
+      sound: true,
+      vibrate: true,
+      customPresets: []
+    },
+    favorites: {
+      duas: [],
+      quotes: []
+    }
+  };
+}
+
+function loadState() {
+  const base = createDefaultState();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    return {
+      ...base,
+      ...parsed,
+      location: { ...base.location, ...(parsed.location || {}) },
+      prayerSettings: {
+        ...base.prayerSettings,
+        ...(parsed.prayerSettings || {}),
+        offsets: { ...base.prayerSettings.offsets, ...(parsed.prayerSettings?.offsets || {}) }
+      },
+      alarms: {
+        ...base.alarms,
+        ...(parsed.alarms || {}),
+        prayers: { ...base.alarms.prayers, ...(parsed.alarms?.prayers || {}) }
+      },
+      quran: { ...base.quran, ...(parsed.quran || {}) },
+      tasbih: { ...base.tasbih, ...(parsed.tasbih || {}) },
+      favorites: { ...base.favorites, ...(parsed.favorites || {}) }
+    };
+  } catch {
+    return base;
+  }
+}
+
+let state = loadState();
+let toastTimer = null;
+let lastRenderedPrayerDay = '';
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function updateState(mutator) {
+  mutator(state);
+  saveState();
+  applyTheme();
+  renderApp();
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme === 'dark' ? 'dark' : 'light';
+}
+
+function navigate(viewId) {
+  if (!NAV_ITEMS.some((n) => n.id === viewId)) return;
+  if (state.activeView === 'qibla' && viewId !== 'qibla') {
+    cleanupQiblaSensors();
+  }
+  if (state.activeView === 'quran' && viewId !== 'quran') {
+    stopQuranAudio();
+  }
+  state.activeView = viewId;
+  saveState();
+  renderApp();
+  window.scrollTo(0, 0);
+}
+
+function showToast(message) {
+  const toastEl = document.getElementById('app-toast');
+  if (!toastEl) return;
+  toastEl.textContent = message;
+  toastEl.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('is-visible');
+  }, 3000);
+}
+
+function showAlarmModal(info) {
+  const modal = document.getElementById('alarm-modal');
+  if (!modal) return;
+  modal.querySelector('#alarm-modal-title').textContent = info.isPreReminder
+    ? `Upcoming: ${info.label}`
+    : `${info.label} Prayer Time`;
+  modal.querySelector('#alarm-modal-arabic').textContent = info.arabic || 'الصلاة';
+  modal.querySelector('#alarm-modal-sub').textContent = `${info.placeName} • ${info.timeText}`;
+  modal.classList.add('is-open');
+}
+
+function hideAlarmModal() {
+  const modal = document.getElementById('alarm-modal');
+  if (modal) modal.classList.remove('is-open');
+}
+
+function detectGpsLocation() {
+  if (!navigator.geolocation) {
+    showToast('Geolocation is not supported by this browser');
+    return;
+  }
+  showToast('Detecting your GPS location...');
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || state.location.timeZone;
+
+      let nearest = WORLD_CITIES[0];
+      let bestKm = Infinity;
+      for (const c of WORLD_CITIES) {
+        const d = haversineKm(lat, lng, c.lat, c.lng);
+        if (d < bestKm) {
+          bestKm = d;
+          nearest = c;
+        }
+      }
+
+      let name = bestKm < 35 ? nearest.name : `GPS (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`;
+      let country = bestKm < 35 ? nearest.country : '';
+
+      // Try reverse geocoding when online
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          name = addr.city || addr.town || addr.village || addr.suburb || name;
+          country = addr.country || country;
+        }
+      } catch {
+        // Offline fallback keeps nearest city / coordinates
+      }
+
+      updateState((s) => {
+        s.location = { name, country, lat, lng, timeZone: tz, source: 'gps' };
+      });
+      showToast(`Location updated to ${name}`);
+    },
+    (err) => {
+      showToast(err.code === 1 ? 'Location permission denied — select a city manually' : 'Unable to determine GPS location');
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+function getComputedSnapshot() {
+  const now = new Date();
+  const times = computePrayerTimes({
+    lat: state.location.lat,
+    lng: state.location.lng,
+    date: now,
+    timeZone: state.location.timeZone,
+    method: state.prayerSettings.method,
+    asrMethod: state.prayerSettings.asrMethod,
+    highLatRule: state.prayerSettings.highLatRule,
+    offsets: state.prayerSettings.offsets
+  });
+  const zoned = getZonedParts(now, state.location.timeZone);
+  const progress = getPrayerProgress(times, zoned.secondsOfDay);
+  return { times, zoned, progress };
+}
+
+function renderNavigation() {
+  const sidebarNav = document.getElementById('sidebar-nav');
+  const mobileNav = document.getElementById('mobile-nav');
+
+  if (sidebarNav) {
+    sidebarNav.innerHTML = NAV_ITEMS.map(
+      (item) => `
+      <button class="nav-btn ${state.activeView === item.id ? 'is-active' : ''}" data-nav-id="${item.id}">
+        <span class="nav-icon">${item.icon}</span>
+        <span>${item.label}</span>
+      </button>`
+    ).join('');
+
+    sidebarNav.querySelectorAll('[data-nav-id]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate(btn.dataset.navId));
+    });
+  }
+
+  if (mobileNav) {
+    mobileNav.innerHTML = NAV_ITEMS.map(
+      (item) => `
+      <button class="mobile-nav-btn ${state.activeView === item.id ? 'is-active' : ''}" data-nav-id="${item.id}">
+        <span class="nav-icon">${item.icon}</span>
+        <span class="mobile-nav-label">${item.label}</span>
+      </button>`
+    ).join('');
+
+    mobileNav.querySelectorAll('[data-nav-id]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate(btn.dataset.navId));
+    });
+  }
+}
+
+function renderHeaderStatus({ progress }) {
+  const placeEl = document.getElementById('topbar-place');
+  const nextEl = document.getElementById('topbar-next');
+  const themeBtn = document.getElementById('btn-theme-toggle');
+
+  if (placeEl) {
+    placeEl.textContent = `${state.location.name}${state.location.country ? `, ${state.location.country}` : ''}`;
+  }
+  if (nextEl && progress.next) {
+    nextEl.textContent = `${progress.next.label} in ${formatCountdown(progress.remainingSeconds)}`;
+  }
+  if (themeBtn) {
+    themeBtn.textContent = state.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+  }
+}
+
+function renderApp() {
+  applyTheme();
+  const snapshot = getComputedSnapshot();
+  lastRenderedPrayerDay = `${snapshot.zoned.year}-${snapshot.zoned.month}-${snapshot.zoned.day}`;
+
+  renderNavigation();
+  renderHeaderStatus(snapshot);
+
+  const main = document.getElementById('app-main');
+  if (!main) return;
+
+  const ctx = {
+    state,
+    times: snapshot.times,
+    progress: snapshot.progress,
+    zoned: snapshot.zoned,
+    navigate,
+    updateState,
+    rerender: renderApp,
+    detectGpsLocation,
+    showToast
+  };
+
+  switch (state.activeView) {
+    case 'prayers':
+      main.innerHTML = renderPrayersView(ctx);
+      bindPrayersEvents({ root: main, ...ctx });
+      break;
+    case 'qibla':
+      main.innerHTML = renderQiblaView(ctx);
+      bindQiblaEvents({ root: main, ...ctx });
+      break;
+    case 'quran':
+      main.innerHTML = renderQuranView(ctx);
+      bindQuranEvents({ root: main, ...ctx });
+      break;
+    case 'rakat':
+      main.innerHTML = renderRakatView(ctx);
+      bindRakatEvents({ root: main, ...ctx });
+      break;
+    case 'duas':
+      main.innerHTML = renderDuasView(ctx);
+      bindDuasEvents({ root: main, ...ctx });
+      break;
+    case 'tasbih':
+      main.innerHTML = renderTasbihView(ctx);
+      bindTasbihEvents({ root: main, ...ctx });
+      break;
+    case 'quotes':
+      main.innerHTML = renderQuotesView(ctx);
+      bindQuotesEvents({ root: main, ...ctx });
+      break;
+    case 'mosques':
+      main.innerHTML = renderMosquesView(ctx);
+      bindMosquesEvents({ root: main, ...ctx });
+      break;
+    case 'home':
+    default:
+      main.innerHTML = renderHomeView(ctx);
+      bindHomeEvents({ root: main, ...ctx });
+      break;
+  }
+}
+
+function tickEverySecond() {
+  const snapshot = getComputedSnapshot();
+  const use12 = state.prayerSettings.timeFormat !== '24';
+  const dayKey = `${snapshot.zoned.year}-${snapshot.zoned.month}-${snapshot.zoned.day}`;
+
+  // If date rolled over at midnight in the selected place, refresh active view
+  if (lastRenderedPrayerDay && dayKey !== lastRenderedPrayerDay) {
+    renderApp();
+    return;
+  }
+
+  // Update live elements without disturbing DOM focus/scroll
+  const clockText = formatClock(snapshot.zoned, use12);
+  const countdownText = formatCountdown(snapshot.progress.remainingSeconds);
+
+  const liveClock = document.getElementById('live-place-clock');
+  if (liveClock) liveClock.textContent = clockText;
+
+  const homeCountdown = document.getElementById('home-countdown');
+  if (homeCountdown) homeCountdown.textContent = countdownText;
+
+  const homeProgress = document.getElementById('home-progress-fill');
+  if (homeProgress) homeProgress.style.width = `${snapshot.progress.progressPct.toFixed(1)}%`;
+
+  const prayersClock = document.getElementById('prayers-place-clock');
+  if (prayersClock) prayersClock.textContent = clockText;
+
+  const prayersCountdown = document.getElementById('prayers-countdown');
+  if (prayersCountdown) prayersCountdown.textContent = countdownText;
+
+  const topNext = document.getElementById('topbar-next');
+  if (topNext && snapshot.progress.next) {
+    topNext.textContent = `${snapshot.progress.next.label} in ${countdownText}`;
+  }
+
+  alarmEngine.tick({
+    times: snapshot.times,
+    location: state.location,
+    alarms: state.alarms,
+    onTrigger: (info) => showAlarmModal(info)
+  });
+}
+
+function init() {
+  applyTheme();
+
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+    updateState((s) => {
+      s.theme = s.theme === 'dark' ? 'light' : 'dark';
+    });
+  });
+
+  document.getElementById('topbar-place-btn')?.addEventListener('click', () => navigate('prayers'));
+  document.getElementById('btn-alarm-dismiss')?.addEventListener('click', () => {
+    alarmEngine.dismiss();
+    hideAlarmModal();
+  });
+  document.getElementById('btn-alarm-snooze')?.addEventListener('click', () => {
+    alarmEngine.snooze(5);
+    hideAlarmModal();
+    showToast('Prayer alarm snoozed for 5 minutes');
+  });
+
+  renderApp();
+  setInterval(tickEverySecond, 1000);
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+}
+
+init();

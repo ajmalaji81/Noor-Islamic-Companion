@@ -1,0 +1,10 @@
+{
+  "name": "noor-islamic-app",
+  "version": "1.0.0",
+  "description": "Noor — Comprehensive Islamic Companion App (Prayer Times & Alarms, Qibla, Quran Arabic & English, Rakat Guide, Duas, Tasbih, Daily Quotes, Mosques Nearby)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/verify.mjs"
+  }
+}

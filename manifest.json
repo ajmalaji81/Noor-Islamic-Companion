@@ -1,0 +1,16 @@
+{
+  "name": "Noor — Islamic Companion",
+  "short_name": "Noor",
+  "description": "Prayer Times & Alarms, Qibla Compass, Quran (Arabic + English), Rakat Guide, Duas, Tasbih, Daily Inspiration & Mosques Nearby.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1613",
+  "theme_color": "#0f5c4d",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f5c4d'/%3E%3Cpath d='M74 30a34 34 0 1 0 26 55.6A28 28 0 1 1 74 30z' fill='%23e7c270'/%3E%3Ccircle cx='88' cy='44' r='5' fill='%23e7c270'/%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

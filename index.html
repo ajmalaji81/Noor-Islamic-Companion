@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f5c4d" />
+  <title>Noor — Islamic Companion App</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css?v=6" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-box">
+        <div class="brand-emblem" aria-hidden="true">☪</div>
+        <div>
+          <h1 class="brand-name">Noor</h1>
+          <span class="brand-sub">Islamic Companion</span>
+        </div>
+      </div>
+
+      <nav id="sidebar-nav" class="sidebar-nav" aria-label="Main navigation"></nav>
+
+      <div class="sidebar-footer">
+        <p class="sidebar-verse" dir="rtl">أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ</p>
+        <small>By the remembrance of Allah hearts find peace</small>
+      </div>
+    </aside>
+
+    <div class="content-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand">
+            <span class="brand-emblem small">☪</span>
+            <strong>Noor</strong>
+          </div>
+          <button class="place-pill" id="topbar-place-btn" title="Change city or prayer settings">
+            <span>📍</span>
+            <strong id="topbar-place">Loading...</strong>
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <span class="next-pill" id="topbar-next">—</span>
+          <button class="btn btn-soft btn-sm" id="btn-theme-toggle">🌙 Dark</button>
+        </div>
+      </header>
+
+      <main id="app-main" class="app-main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation"></nav>
+
+  <!-- Prayer Alarm Alert Modal -->
+  <div id="alarm-modal" class="alarm-modal" role="dialog" aria-modal="true" aria-labelledby="alarm-modal-title">
+    <div class="alarm-modal-card">
+      <div class="alarm-pulse-icon">🕌</div>
+      <p id="alarm-modal-arabic" class="alarm-modal-arabic" dir="rtl">الصلاة</p>
+      <h2 id="alarm-modal-title">Prayer Time</h2>
+      <p id="alarm-modal-sub" class="muted-text"></p>
+      <div class="alarm-modal-actions">
+        <button class="btn btn-soft" id="btn-alarm-snooze">Snooze 5 min</button>
+        <button class="btn btn-primary" id="btn-alarm-dismiss">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js?v=6"></script>
+</body>
+</html>
