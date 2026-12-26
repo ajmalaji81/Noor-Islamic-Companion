@@ -1,5 +1,6 @@
 import { DAILY_RAKATS, SPECIAL_RAKATS, PRAYER_POSTURE_STEPS } from '../data/rakat.js';
 import { escapeHtml } from './home.js';
+import { postureFigures } from '../characters.js';
 
 let activeTab = 'daily';
 let simulatorPrayer = 'Fajr (2 Fard)';
@@ -13,7 +14,26 @@ const SIMULATOR_CONFIGS = {
   'Sunnah / Nafl (2 Rakats)': 2
 };
 
-export function renderRakatView() {
+// Step indexes: 0 Takbir, 1 Recitation, 5 second Sujud, 6 Tashahhud, 7 Taslim
+const needsTashahhud = (rakat, total) => rakat === 2 || rakat === total;
+
+export function nextPosition({ rakat, step }, total) {
+  const isFinal = rakat === total;
+  if (step === 5) return needsTashahhud(rakat, total) ? { rakat, step: 6 } : { rakat: rakat + 1, step: 1 };
+  if (step === 6) return isFinal ? { rakat, step: 7 } : { rakat: rakat + 1, step: 1 };
+  return { rakat, step: Math.min(step + 1, PRAYER_POSTURE_STEPS.length - 1) };
+}
+
+export function prevPosition({ rakat, step }, total) {
+  // Later rakats begin at Recitation, so go back to the end of the previous rakat
+  if (rakat > 1 && step <= 1) {
+    return { rakat: rakat - 1, step: needsTashahhud(rakat - 1, total) ? 6 : 5 };
+  }
+  // The final sitting follows the second Sujud
+  return { rakat, step: Math.max(step - 1, 0) };
+}
+
+export function renderRakatView({ state }) {
   const totalRakats = SIMULATOR_CONFIGS[simulatorPrayer] || 2;
   const step = PRAYER_POSTURE_STEPS[currentStepIdx];
 
@@ -94,6 +114,7 @@ export function renderRakatView() {
 
               <div class="walkthrough-stage">
                 <div class="step-counter">Rakat ${currentRakat} of ${totalRakats} • Step ${step.step} of ${PRAYER_POSTURE_STEPS.length}</div>
+                ${postureFigures(state.companion, step.step)}
                 <h3>${escapeHtml(step.posture)} <span class="arabic-inline">${escapeHtml(step.arabicTitle)}</span></h3>
                 <p class="ayah-arabic" dir="rtl" style="font-size:28px">${escapeHtml(step.arabic)}</p>
                 <p class="ayah-translit">${escapeHtml(step.transliteration)}</p>
@@ -138,13 +159,10 @@ export function bindRakatEvents({ root, rerender }) {
   });
 
   root.querySelector('#btn-step-prev')?.addEventListener('click', () => {
-    if (currentStepIdx > 0) {
-      // Skip Tashahhud on non-2nd/final rakats when going back
-      currentStepIdx--;
-    } else if (currentRakat > 1) {
-      currentRakat--;
-      currentStepIdx = 5;
-    }
+    const total = SIMULATOR_CONFIGS[simulatorPrayer] || 2;
+    const pos = prevPosition({ rakat: currentRakat, step: currentStepIdx }, total);
+    currentRakat = pos.rakat;
+    currentStepIdx = pos.step;
     rerender();
   });
 
@@ -155,28 +173,10 @@ export function bindRakatEvents({ root, rerender }) {
   });
 
   root.querySelector('#btn-step-next')?.addEventListener('click', () => {
-    const totalRakats = SIMULATOR_CONFIGS[simulatorPrayer] || 2;
-    const isFinalRakat = currentRakat === totalRakats;
-    const needsTashahhud = currentRakat === 2 || isFinalRakat;
-
-    if (currentStepIdx === 5) {
-      // End of 2nd Sujud
-      if (needsTashahhud) {
-        currentStepIdx = 6; // Tashahhud
-      } else if (!isFinalRakat) {
-        currentRakat++;
-        currentStepIdx = 1; // Stand for next rakat Qiyam
-      }
-    } else if (currentStepIdx === 6) {
-      if (isFinalRakat) {
-        currentStepIdx = 7; // Taslim
-      } else {
-        currentRakat++;
-        currentStepIdx = 1;
-      }
-    } else if (currentStepIdx < PRAYER_POSTURE_STEPS.length - 1) {
-      currentStepIdx++;
-    }
+    const total = SIMULATOR_CONFIGS[simulatorPrayer] || 2;
+    const pos = nextPosition({ rakat: currentRakat, step: currentStepIdx }, total);
+    currentRakat = pos.rakat;
+    currentStepIdx = pos.step;
     rerender();
   });
 }

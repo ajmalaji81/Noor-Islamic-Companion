@@ -7,6 +7,8 @@ import {
 } from '../prayer-calc.js';
 import { INSPIRATION_QUOTES } from '../data/quotes.js';
 import { SURAHS_META } from '../data/surahs-meta.js';
+import { reciteButton, bindReciteButtons } from '../recite.js';
+import { characterSvg, COMPANIONS, normalizeCompanion, scenePeriod } from '../characters.js';
 
 export function getQuoteOfTheDay(date = new Date()) {
   const dayIndex = Math.floor(
@@ -28,6 +30,7 @@ export function renderHomeView({ state, times, progress, zoned, navigate, update
 
   return `
     <div class="view-stack">
+      ${renderCompanionScene(state, progress)}
       <section class="hero-card">
         <div class="hero-pattern" aria-hidden="true"></div>
         <div class="hero-top">
@@ -103,6 +106,7 @@ export function renderHomeView({ state, times, progress, zoned, navigate, update
           <blockquote class="quote-text">“${escapeHtml(quote.text)}”</blockquote>
           <div class="card-footer-row">
             <span class="source-pill">${escapeHtml(quote.source)}</span>
+            ${reciteButton(quote.id)}
             <button class="btn btn-soft btn-sm" id="home-copy-quote">Copy Quote</button>
           </div>
         </section>
@@ -162,7 +166,47 @@ export function renderHomeView({ state, times, progress, zoned, navigate, update
   `;
 }
 
+function renderCompanionScene(state, progress) {
+  const who = normalizeCompanion(state.companion);
+  const period = scenePeriod(progress.current?.key);
+  // Sunrise is a time marker, not a prayer
+  const upNext = progress.next?.key === 'sunrise' ? 'Sunrise is coming.' : `${progress.next?.label} is next.`;
+  const greeting = progress.next ? `Assalamu alaikum! ${upNext}` : 'Assalamu alaikum!';
+  const stars = [[8, 14], [22, 34], [38, 10], [55, 26], [68, 12], [78, 38], [92, 58]]
+    .map(([x, y], i) => `<span class="scene-star" style="left:${x}%;top:${y}px;animation-delay:${i * 0.3}s"></span>`)
+    .join('');
+
+  return `
+    <section class="companion-scene scene-${period}" aria-label="Your companion">
+      <div class="scene-orb" aria-hidden="true"></div>
+      ${stars}
+      <svg class="scene-mosque" viewBox="0 0 200 90" aria-hidden="true">
+        <path d="M10 90V30l7-14 7 14v60ZM176 90V30l7-14 7 14v60ZM40 90V55h20q0-28 40-40 40 12 40 40h20v35Z"/>
+      </svg>
+      <div class="scene-ground" aria-hidden="true"></div>
+      <div class="scene-character">${characterSvg(who, 'wave')}</div>
+      <div class="scene-talk">
+        <p class="speech-bubble">${escapeHtml(greeting)}</p>
+        <div class="companion-picker" role="group" aria-label="Choose your companion">
+          ${Object.entries(COMPANIONS)
+            .map(([id, c]) => `<button type="button" data-companion="${id}" aria-pressed="${id === who}">${c.name}</button>`)
+            .join('')}
+        </div>
+      </div>
+    </section>`;
+}
+
 export function bindHomeEvents({ root, state, updateState, navigate, showToast }) {
+  bindReciteButtons(root, showToast);
+  root.querySelectorAll('[data-companion]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.companion;
+      updateState((s) => { s.companion = id; });
+      // The view was rebuilt, so put keyboard focus back
+      root.querySelector(`[data-companion="${id}"]`)?.focus();
+    });
+  });
+
   root.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.nav));
   });

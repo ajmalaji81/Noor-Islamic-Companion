@@ -1,5 +1,6 @@
 import { DUA_CATEGORIES, DUAS } from '../data/duas.js';
 import { escapeHtml } from './home.js';
+import { reciteButton, bindReciteButtons } from '../recite.js';
 
 let activeCategory = 'All';
 let searchQuery = '';
@@ -78,6 +79,7 @@ export function renderDuasView({ state }) {
                       <p class="dua-english">${escapeHtml(d.english)}</p>
                       <div class="card-footer-row">
                         <span class="source-pill">${escapeHtml(d.source)}</span>
+                        ${reciteButton(d.id)}
                       </div>
                     </article>
                   `;
@@ -90,6 +92,7 @@ export function renderDuasView({ state }) {
 }
 
 export function bindDuasEvents({ root, updateState, rerender, showToast }) {
+  bindReciteButtons(root, showToast);
   const input = root.querySelector('#dua-search-input');
   input?.addEventListener('input', (e) => {
     searchQuery = e.target.value;

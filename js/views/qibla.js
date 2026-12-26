@@ -4,13 +4,13 @@ import { escapeHtml } from './home.js';
 let activeDeviceHeading = null;
 let smoothedHeading = null;
 let continuousDialRotation = null;
-let manualHeadingOffset = 0;
+let needsPermission = false; // iOS only allows the compass after a tap
+let noSensor = false;
+let sensorTimer = null;
 let sensorActive = false;
-let hasAbsoluteSensor = false;
 let absListener = null;
 let relListener = null;
 let compassRafId = null;
-let sensorStartTime = 0;
 let wasAligned = false;
 
 export function cleanupQiblaSensors() {
@@ -21,7 +21,12 @@ export function cleanupQiblaSensors() {
   absListener = null;
   relListener = null;
   sensorActive = false;
-  hasAbsoluteSensor = false;
+  activeDeviceHeading = null;
+  smoothedHeading = null;
+  continuousDialRotation = null;
+  wasAligned = false;
+  noSensor = false;
+  clearTimeout(sensorTimer);
   if (compassRafId != null) {
     cancelAnimationFrame(compassRafId);
     compassRafId = null;
@@ -38,11 +43,17 @@ function shortestAngleDiff(fromDeg, toDeg) {
 
 export function renderQiblaView({ state }) {
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
-  const heading = activeDeviceHeading !== null ? activeDeviceHeading : manualHeadingOffset;
+  const live = activeDeviceHeading !== null;
+  const heading = live ? activeDeviceHeading : 0;
   const relativeAngle = normalizeDeg(qibla.bearing - heading);
   const diffFromZero = relativeAngle > 180 ? 360 - relativeAngle : relativeAngle;
-  const isAligned = diffFromZero <= 5;
+  const isAligned = live && diffFromZero <= 5;
   const dialRot = continuousDialRotation !== null ? continuousDialRotation : -heading;
+  const statusText = !live
+    ? waitingText(qibla)
+    : isAligned
+      ? '✓ Facing Qibla Direction'
+      : `Turn ${relativeAngle <= 180 ? 'Right' : 'Left'} ${Math.round(diffFromZero)}° toward Qibla`;
 
   return `
     <div class="view-stack">
@@ -53,16 +64,14 @@ export function renderQiblaView({ state }) {
         </div>
         <div class="inline-actions">
           <button class="btn btn-soft" id="btn-qibla-gps">📍 Refresh GPS</button>
-          <button class="btn btn-primary" id="btn-qibla-sensor">
-            ${sensorActive ? '📡 Live Sensor On' : '🧭 Enable Live Compass'}
-          </button>
+          ${needsPermission ? '<button class="btn btn-primary" id="btn-qibla-sensor">🧭 Allow Compass</button>' : ''}
         </div>
       </div>
 
       <div class="two-col-layout">
         <section class="card compass-card">
           <div class="compass-status ${isAligned ? 'is-aligned' : ''}" id="qibla-align-status">
-            ${isAligned ? '✓ Facing Qibla Direction' : `Turn ${relativeAngle <= 180 ? 'Right' : 'Left'} ${Math.round(diffFromZero)}° toward Qibla`}
+            ${statusText}
           </div>
 
           <div class="compass-stage">
@@ -99,16 +108,6 @@ export function renderQiblaView({ state }) {
               <circle cx="160" cy="160" r="8" fill="#0f5c4d" stroke="#ffffff" stroke-width="2" />
             </svg>
           </div>
-
-          <div class="compass-slider-box">
-            <label class="field">
-              <span>Simulate / Align Device Heading (True North = 0°): <strong id="heading-readout">${Math.round(heading)}°</strong></span>
-              <input type="range" id="manual-heading-slider" min="0" max="359" value="${Math.round(heading)}" />
-            </label>
-            <p class="muted-text">
-              On mobile devices, tap <strong>Enable Live Compass</strong>. On desktop, drag the slider to match North (0°) and follow the gold Kaaba arrow.
-            </p>
-          </div>
         </section>
 
         <section class="card">
@@ -140,7 +139,7 @@ export function renderQiblaView({ state }) {
           <h4>How to Use Accurately</h4>
           <ul class="clean-list">
             <li>Keep your phone flat and away from strong magnets or metal cases when using live compass sensors.</li>
-            <li>On desktop browsers without a magnetometer, orient yourself toward True North (0°) and turn clockwise to <strong>${qibla.bearing}° (${qibla.cardinal})</strong>.</li>
+            <li>Without a compass sensor, find North and turn clockwise to <strong>${qibla.bearing}° (${qibla.cardinal})</strong>.</li>
             <li>Changing your place in <strong>Prayer Times</strong> automatically updates the Qibla bearing and distance.</li>
           </ul>
         </section>
@@ -149,14 +148,11 @@ export function renderQiblaView({ state }) {
   `;
 }
 
-export function bindQiblaEvents({ root, state, detectGpsLocation, showToast }) {
+export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rerender }) {
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
   const dial = root.querySelector('#compass-dial');
   const statusEl = root.querySelector('#qibla-align-status');
-  const readoutEl = root.querySelector('#heading-readout');
-  const slider = root.querySelector('#manual-heading-slider');
 
-  let lastUiRounded = -1;
   let lastStatusText = '';
 
   const applyDialAndText = (headingDeg, instant = false) => {
@@ -171,13 +167,6 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast }) {
 
     if (dial) {
       dial.setAttribute('transform', `rotate(${continuousDialRotation.toFixed(2)} 160 160)`);
-    }
-
-    const rounded = Math.round(h) % 360;
-    if (rounded !== lastUiRounded) {
-      lastUiRounded = rounded;
-      if (readoutEl) readoutEl.textContent = `${rounded}°`;
-      if (slider) slider.value = rounded;
     }
 
     const relative = normalizeDeg(qibla.bearing - h);
@@ -222,97 +211,76 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast }) {
     compassRafId = requestAnimationFrame(step);
   };
 
-  slider?.addEventListener('input', (e) => {
-    activeDeviceHeading = null;
-    smoothedHeading = null;
-    manualHeadingOffset = Number(e.target.value);
-    applyDialAndText(manualHeadingOffset, true);
-  });
-
   root.querySelector('#btn-qibla-gps')?.addEventListener('click', () => detectGpsLocation());
 
-  const sensorBtn = root.querySelector('#btn-qibla-sensor');
-  sensorBtn?.addEventListener('click', async () => {
-    if (sensorActive) {
-      cleanupQiblaSensors();
-      sensorBtn.textContent = '🧭 Enable Live Compass';
-      showToast('Live compass sensor paused');
-      return;
+  // Only North-referenced readings are used; a relative angle would point the wrong way
+  const onOrientation = (event) => {
+    let heading = null;
+    if (typeof event.webkitCompassHeading === 'number') {
+      heading = event.webkitCompassHeading;
+    } else if ((event.absolute || event.type === 'deviceorientationabsolute') && typeof event.alpha === 'number') {
+      const screenAngle = screen.orientation?.angle ?? window.orientation ?? 0;
+      heading = 360 - event.alpha + screenAngle;
     }
-
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try {
-        const perm = await DeviceOrientationEvent.requestPermission();
-        if (perm !== 'granted') {
-          showToast('Compass sensor permission denied');
-          return;
-        }
-      } catch {
-        showToast('Could not request compass permission');
-        return;
-      }
+    if (heading !== null && !Number.isNaN(heading)) {
+      activeDeviceHeading = normalizeDeg(heading);
+      noSensor = false;
     }
+  };
 
-    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
-      showToast('Device compass sensor is unavailable in this browser — use manual slider');
-      return;
-    }
-
-    const extractHeading = (event) => {
-      let heading = null;
-      if (typeof event.webkitCompassHeading === 'number' && !Number.isNaN(event.webkitCompassHeading)) {
-        heading = event.webkitCompassHeading;
-      } else if (event.alpha !== null && !Number.isNaN(event.alpha)) {
-        const screenAngle =
-          (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.angle === 'number')
-            ? screen.orientation.angle
-            : (typeof window.orientation === 'number' ? window.orientation : 0);
-        heading = 360 - event.alpha + screenAngle;
-      }
-      return heading !== null ? normalizeDeg(heading) : null;
-    };
-
-    hasAbsoluteSensor = false;
-    sensorStartTime = Date.now();
-    smoothedHeading = null;
-
-    // Authoritative absolute orientation listener (North-referenced)
-    absListener = (event) => {
-      const h = extractHeading(event);
-      if (h !== null) {
-        hasAbsoluteSensor = true;
-        activeDeviceHeading = h;
-      }
-    };
-
-    // Fallback listener: only used if browser does NOT emit absolute events after 400ms
-    relListener = (event) => {
-      if (hasAbsoluteSensor) return;
-      if (typeof event.webkitCompassHeading === 'number' || event.absolute === true) {
-        const h = extractHeading(event);
-        if (h !== null) {
-          hasAbsoluteSensor = true;
-          activeDeviceHeading = h;
-        }
-        return;
-      }
-      if (Date.now() - sensorStartTime > 400) {
-        const h = extractHeading(event);
-        if (h !== null) activeDeviceHeading = h;
-      }
-    };
-
+  const startSensor = () => {
+    absListener = onOrientation;
+    relListener = onOrientation;
     window.addEventListener('deviceorientationabsolute', absListener, true);
     window.addEventListener('deviceorientation', relListener, true);
     sensorActive = true;
-    sensorBtn.textContent = '📡 Live Sensor On';
     startCompassSmoothingLoop();
-    showToast('Compass sensor listening (hold phone flat)');
+    sensorTimer = setTimeout(() => {
+      if (activeDeviceHeading === null && statusEl?.isConnected) {
+        noSensor = true;
+        statusEl.textContent = waitingText(qibla);
+      }
+    }, 2500);
+  };
+
+  const askPermission = async () => {
+    try {
+      return (await DeviceOrientationEvent.requestPermission()) === 'granted';
+    } catch {
+      return false; // no user tap yet
+    }
+  };
+
+  root.querySelector('#btn-qibla-sensor')?.addEventListener('click', async (e) => {
+    if (!(await askPermission())) {
+      showToast('Compass permission denied');
+      return;
+    }
+    needsPermission = false;
+    e.target.remove();
+    if (!sensorActive) startSensor();
   });
 
   if (sensorActive) {
     startCompassSmoothingLoop();
+  } else if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+    askPermission().then((granted) => {
+      if (!dial?.isConnected || sensorActive) return;
+      if (granted) startSensor();
+      else if (!needsPermission) {
+        needsPermission = true;
+        rerender();
+      }
+    });
+  } else {
+    startSensor();
   }
+}
+
+function waitingText(qibla) {
+  if (needsPermission) return 'Tap Allow Compass to start';
+  if (noSensor) return `No compass found. Qibla is ${qibla.bearing}° ${qibla.cardinal} from North`;
+  return 'Starting compass…';
 }
 
 function buildCompassTicks() {

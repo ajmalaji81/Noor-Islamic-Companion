@@ -3,3 +3,11 @@ Thumbs.db
 *.zip
 .env
 node_modules/
+
+tools/
+www/
+android/
+*.apk
+
+# private source material, never published
+REFERENCE/

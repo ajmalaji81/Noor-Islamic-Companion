@@ -15,7 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=9" />
+  <link rel="stylesheet" href="/css/styles.css?v=10" />
+  <link rel="stylesheet" href="/css/animations.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
@@ -66,6 +67,7 @@
   <div id="alarm-modal" class="alarm-modal" role="dialog" aria-modal="true" aria-labelledby="alarm-modal-title">
     <div class="alarm-modal-card">
       <div class="alarm-pulse-icon">🕌</div>
+      <div id="alarm-companion" class="alarm-companion"></div>
       <p id="alarm-modal-arabic" class="alarm-modal-arabic" dir="rtl">الصلاة</p>
       <h2 id="alarm-modal-title">Prayer Time</h2>
       <p id="alarm-modal-sub" class="muted-text"></p>
@@ -78,6 +80,6 @@
 
   <div id="app-toast" class="app-toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/js/app.js?v=9"></script>
+  <script type="module" src="/js/app.js?v=10"></script>
 </body>
 </html>

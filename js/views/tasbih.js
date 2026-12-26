@@ -1,5 +1,9 @@
 import { alarmEngine } from '../alarm.js';
 import { escapeHtml } from './home.js';
+import { characterSvg } from '../characters.js';
+
+// Set by a tap, used by the next render only
+let reaction = null;
 
 export const TASBIH_PRESETS = [
   { id: 'fatimah', label: 'Tasbih Fatimah (33→33→34)', arabic: 'سُبْحَانَ اللَّهِ • الْحَمْدُ لِلَّهِ • اللَّهُ أَكْبَرُ', meaning: 'Auto-cycles SubhanAllah (33), Alhamdulillah (33), Allahu Akbar (34)', defaultTarget: 33 },
@@ -34,6 +38,9 @@ export function renderTasbihView({ state }) {
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - pct / 100);
 
+  const mood = reaction;
+  reaction = null;
+
   return `
     <div class="view-stack">
       <div class="section-header-bar">
@@ -59,6 +66,11 @@ export function renderTasbihView({ state }) {
             <span class="eyebrow">${escapeHtml(displayPhrase)}</span>
             <p class="tasbih-arabic" dir="rtl">${escapeHtml(displayArabic)}</p>
             <small class="muted-text">${escapeHtml(preset.meaning || '')}</small>
+          </div>
+
+          <div class="tasbih-companion ${mood ? `react-${mood}` : ''}">
+            ${mood === 'cheer' ? '<span class="sparkle" aria-hidden="true">✦</span>'.repeat(3) : ''}
+            ${characterSvg(state.companion, mood === 'cheer' ? 'cheer' : 'idle')}
           </div>
 
           <button class="tasbih-tap-ring" id="btn-tasbih-tap" aria-label="Increment Tasbih Count">
@@ -161,6 +173,7 @@ export function bindTasbihEvents({ root, state, updateState, showToast }) {
     }
 
     const todayKey = new Date().toISOString().slice(0, 10);
+    reaction = completedCycle ? 'cheer' : 'hop';
     updateState((s) => {
       if (s.tasbih.todayDate !== todayKey) {
         s.tasbih.todayDate = todayKey;

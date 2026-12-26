@@ -1,5 +1,6 @@
 import { INSPIRATION_QUOTES } from '../data/quotes.js';
 import { escapeHtml, getQuoteOfTheDay } from './home.js';
+import { reciteButton, bindReciteButtons } from '../recite.js';
 
 let activeTopic = 'All';
 let favoritesOnly = false;
@@ -55,6 +56,7 @@ export function renderQuotesView({ state }) {
             <button class="btn btn-soft btn-sm" data-fav-quote="${spotlight.id}">
               ${favSet.has(spotlight.id) ? '★ Saved' : '☆ Save'}
             </button>
+            ${reciteButton(spotlight.id)}
             <button class="btn btn-soft btn-sm" data-copy-quote="${spotlight.id}">Copy</button>
             <button class="btn btn-whatsapp btn-sm" data-whatsapp-quote="${spotlight.id}">💬 WhatsApp</button>
           </div>
@@ -100,6 +102,7 @@ export function renderQuotesView({ state }) {
                       <div class="card-footer-row">
                         <span class="source-pill">${escapeHtml(q.source)}</span>
                         <div class="inline-actions">
+                          ${reciteButton(q.id)}
                           <button class="btn btn-ghost btn-sm" data-focus-quote="${q.id}">Feature</button>
                           <button class="btn btn-whatsapp btn-sm" data-whatsapp-quote="${q.id}" title="Share to WhatsApp with Nature Background">
                             💬 WhatsApp
@@ -155,6 +158,7 @@ export function renderQuotesView({ state }) {
 }
 
 export function bindQuotesEvents({ root, updateState, rerender, showToast }) {
+  bindReciteButtons(root, showToast);
   root.querySelector('#btn-random-quote')?.addEventListener('click', () => {
     const idx = Math.floor(Math.random() * INSPIRATION_QUOTES.length);
     spotlightId = INSPIRATION_QUOTES[idx].id;

@@ -7,11 +7,15 @@ import {
 } from './prayer-calc.js';
 import { alarmEngine } from './alarm.js';
 import { WORLD_CITIES } from './data/cities.js';
+import { characterSvg } from './characters.js';
+import { stopRecite } from './recite.js';
 import { renderHomeView, bindHomeEvents, formatClock, escapeHtml } from './views/home.js';
 import { renderPrayersView, bindPrayersEvents } from './views/prayers.js';
 import { renderQiblaView, bindQiblaEvents, cleanupQiblaSensors } from './views/qibla.js';
-import { renderQuranView, bindQuranEvents, stopQuranAudio } from './views/quran.js';
+import { renderQuranView, bindQuranEvents, stopQuranAudio, showSurahList } from './views/quran.js';
+import { renderSettingsView, bindSettingsEvents } from './views/settings.js';
 import { renderRakatView, bindRakatEvents } from './views/rakat.js';
+import { renderSalahView, bindSalahEvents } from './views/salah.js';
 import { renderDuasView, bindDuasEvents } from './views/duas.js';
 import { renderTasbihView, bindTasbihEvents } from './views/tasbih.js';
 import { renderQuotesView, bindQuotesEvents } from './views/quotes.js';
@@ -25,10 +29,12 @@ const NAV_ITEMS = [
   { id: 'qibla', label: 'Qibla', icon: '🧭' },
   { id: 'quran', label: 'Quran', icon: '📖' },
   { id: 'rakat', label: 'Rakat', icon: '🕌' },
+  { id: 'salah', label: 'Learn Salah', icon: '🧎' },
   { id: 'duas', label: 'Duas', icon: '🤲' },
   { id: 'tasbih', label: 'Tasbih', icon: '📿' },
   { id: 'quotes', label: 'Quotes', icon: '✨' },
-  { id: 'mosques', label: 'Mosques', icon: '📍' }
+  { id: 'mosques', label: 'Mosques', icon: '📍' },
+  { id: 'settings', label: 'Settings', icon: '⚙️' }
 ];
 
 function createDefaultState() {
@@ -67,6 +73,7 @@ function createDefaultState() {
 
   return {
     theme: 'light',
+    companion: 'girl',
     activeView: 'home',
     location: defaultPlace,
     savedPlaces: savedDefaults,
@@ -151,6 +158,7 @@ function loadState() {
 let state = loadState();
 let toastTimer = null;
 let lastRenderedPrayerDay = '';
+let lastRenderedNextPrayer = '';
 
 function saveState() {
   try {
@@ -179,10 +187,22 @@ function navigate(viewId) {
   if (state.activeView === 'quran' && viewId !== 'quran') {
     stopQuranAudio();
   }
+  if (viewId === 'quran') showSurahList();
+  stopRecite();
   state.activeView = viewId;
   saveState();
   renderApp();
+  playViewEnter();
   window.scrollTo(0, 0);
+}
+
+// Restart the page-enter animation; re-renders of the same view do not replay it
+function playViewEnter() {
+  const main = document.getElementById('app-main');
+  if (!main) return;
+  main.classList.remove('view-enter');
+  void main.offsetWidth;
+  main.classList.add('view-enter');
 }
 
 function showToast(message) {
@@ -197,6 +217,7 @@ function showToast(message) {
 }
 
 function showAlarmModal(info) {
+  stopRecite();
   const modal = document.getElementById('alarm-modal');
   if (!modal) return;
   modal.querySelector('#alarm-modal-title').textContent = info.isPreReminder
@@ -204,6 +225,8 @@ function showAlarmModal(info) {
     : `${info.label} Prayer Time`;
   modal.querySelector('#alarm-modal-arabic').textContent = info.arabic || 'الصلاة';
   modal.querySelector('#alarm-modal-sub').textContent = `${info.placeName} • ${info.timeText}`;
+  const companion = modal.querySelector('#alarm-companion');
+  if (companion) companion.innerHTML = characterSvg(state.companion, 'wave');
   modal.classList.add('is-open');
 }
 
@@ -312,6 +335,10 @@ function renderNavigation() {
     mobileNav.querySelectorAll('[data-nav-id]').forEach((btn) => {
       btn.addEventListener('click', () => navigate(btn.dataset.navId));
     });
+
+    // Keep the open tab in view on the scrolling bar
+    const active = mobileNav.querySelector('.is-active');
+    if (active) mobileNav.scrollLeft = active.offsetLeft - (mobileNav.clientWidth - active.offsetWidth) / 2;
   }
 }
 
@@ -335,6 +362,8 @@ function renderApp() {
   applyTheme();
   const snapshot = getComputedSnapshot();
   lastRenderedPrayerDay = `${snapshot.zoned.year}-${snapshot.zoned.month}-${snapshot.zoned.day}`;
+
+  lastRenderedNextPrayer = snapshot.progress.next?.key || '';
 
   renderNavigation();
   renderHeaderStatus(snapshot);
@@ -367,9 +396,17 @@ function renderApp() {
       main.innerHTML = renderQuranView(ctx);
       bindQuranEvents({ root: main, ...ctx });
       break;
+    case 'settings':
+      main.innerHTML = renderSettingsView(ctx);
+      bindSettingsEvents({ root: main, ...ctx });
+      break;
     case 'rakat':
       main.innerHTML = renderRakatView(ctx);
       bindRakatEvents({ root: main, ...ctx });
+      break;
+    case 'salah':
+      main.innerHTML = renderSalahView(ctx);
+      bindSalahEvents({ root: main, ...ctx });
       break;
     case 'duas':
       main.innerHTML = renderDuasView(ctx);
@@ -404,6 +441,11 @@ function tickEverySecond() {
   if (lastRenderedPrayerDay && dayKey !== lastRenderedPrayerDay) {
     renderApp();
     return;
+  }
+
+  // A prayer time has passed: refresh Home so the name, sky and greeting follow it
+  if (state.activeView === 'home' && (snapshot.progress.next?.key || '') !== lastRenderedNextPrayer) {
+    renderApp();
   }
 
   // Update live elements without disturbing DOM focus/scroll
@@ -512,6 +554,7 @@ function init() {
   });
 
   renderApp();
+  playViewEnter();
   setInterval(tickEverySecond, 1000);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

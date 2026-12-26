@@ -15,7 +15,12 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg'
 };
 
 const server = http.createServer(async (req, res) => {
@@ -49,7 +54,24 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     const data = await fs.readFile(filePath);
+    // Audio players ask for parts of a file in order to seek
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    if (range && Number(range[1]) < data.length) {
+      const start = Number(range[1]);
+      const end = Math.min(range[2] ? Number(range[2]) : data.length - 1, data.length - 1);
+      res.writeHead(206, {
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+        'Content-Range': `bytes ${start}-${end}/${data.length}`,
+        'Content-Length': end - start + 1,
+        'Cache-Control': 'no-cache'
+      });
+      res.end(data.subarray(start, end + 1));
+      return;
+    }
     res.writeHead(200, {
+      'Accept-Ranges': 'bytes',
+      'Content-Length': data.length,
       'Content-Type': contentType,
       'Cache-Control': 'no-cache'
     });

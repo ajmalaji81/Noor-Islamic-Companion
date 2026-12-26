@@ -1,0 +1,6 @@
+{
+  "appId": "com.noor.islamiccompanion",
+  "appName": "Noor",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

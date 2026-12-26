@@ -1,20 +1,9 @@
 import { SURAHS_META, OFFLINE_STARTER_SURAHS } from '../data/surahs-meta.js';
 import { escapeHtml } from './home.js';
-
-const TRANSLATION_EDITIONS = [
-  { id: 'en.sahih', name: 'Sahih International' },
-  { id: 'en.asad', name: 'Muhammad Asad' },
-  { id: 'en.yusufali', name: 'Abdullah Yusuf Ali' },
-  { id: 'en.pickthall', name: 'Marmaduke Pickthall' }
-];
-
-const HIGHLIGHT_COLORS = [
-  { id: '#0e7a65', name: 'Emerald' },
-  { id: '#c19036', name: 'Warm Gold' },
-  { id: '#1d6fa5', name: 'Ocean Blue' },
-  { id: '#a8445c', name: 'Soft Rose' },
-  { id: '#6d4aff', name: 'Amethyst' }
-];
+import {
+  getResume, saveResume, clearResume, parseVerseNumber, findTimestampAtMs,
+  isBundledApp, downloadedSurahs, readDownload, downloadSurah
+} from '../quran-store.js';
 
 let currentSurahData = null;
 let isLoadingSurah = false;
@@ -31,8 +20,14 @@ let playContinuous = false;
 let playbackRate = 1;
 let isAudioPaused = false;
 let rafId = null;
-let offlineDownloadState = { running: false, done: 0, total: 114 };
-
+let readerOpen = false;
+let listScrollY = 0;
+let downloaded = null; // Set of surah numbers saved for offline use
+let download = null; // { num, pct } while one is in progress
+let playToken = 0; // cancels a playback that is still loading
+let audioSurah = null; // surah whose chapter file is loaded
+let audioBlobUrl = null;
+let positionLive = false; // true once the player is really at the listening position
 // Cache Quran.com chapter recitation timestamps keyed by surah number
 const chapterTimingsCache = new Map();
 let activeChapterAudioMeta = null; // { surahNumber, audioUrl, timestampsByAyah: Map<number, ts> }
@@ -91,6 +86,17 @@ async function saveCachedSurah(surahNumber, edition, payload) {
 }
 
 async function fetchSurahFromApi(surahNumber, edition) {
+  // Downloaded or bundled copy (works fully offline)
+  try {
+    const path = `data/quran/${edition}/${surahNumber}.json`;
+    const local = (await readDownload(path)) || (await fetch(path));
+    if (local.ok) {
+      const data = await local.json();
+      if (Array.isArray(data.verses) && data.verses.length) return data;
+    }
+  } catch {
+    // fall through to the live API
+  }
   const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,${edition},en.transliteration`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -122,11 +128,22 @@ async function fetchChapterTimings(surahNumber) {
     return chapterTimingsCache.get(surahNumber);
   }
   try {
-    const res = await fetch(
-      `https://api.quran.com/api/v4/chapter_recitations/7/${surahNumber}?segments=true`
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
+    // Prefer the copy bundled in the app (offline), then the live API
+    let json = null;
+    try {
+      const path = `data/timings/${surahNumber}.json`;
+      const local = (await readDownload(path)) || (await fetch(path));
+      if (local.ok) json = await local.json();
+    } catch {
+      json = null;
+    }
+    if (!json) {
+      const res = await fetch(
+        `https://api.quran.com/api/v4/chapter_recitations/7/${surahNumber}?segments=true`
+      );
+      if (!res.ok) return null;
+      json = await res.json();
+    }
     const audioFile = json?.audio_file;
     if (!audioFile?.audio_url || !Array.isArray(audioFile?.timestamps)) return null;
 
@@ -214,225 +231,161 @@ export async function ensureSurahLoaded(state, rerender) {
   }
 }
 
+/** The Quran tab always opens on the list of surah titles */
+export function showSurahList() {
+  stopQuranAudio();
+  readerOpen = false;
+  showBookmarksOnly = false;
+}
+
+const isSaved = (n) => isBundledApp() || Boolean(downloaded?.has(n));
+
+function downloadButton(n, name) {
+  if (isSaved(n)) return `<span class="dl-btn is-saved" title="Available offline" aria-label="${name} is available offline">✓</span>`;
+  if (download?.num === n) {
+    return `<span class="dl-btn dl-ring" data-dl="${n}" style="--pct:${download.pct}" role="progressbar" aria-label="Downloading ${name}" aria-valuenow="${download.pct}"><span>${download.pct}%</span></span>`;
+  }
+  return `<button class="dl-btn" data-download="${n}" title="Download for offline" aria-label="Download ${name} for offline">⬇</button>`;
+}
+
 export function renderQuranView({ state }) {
-  const activeMeta = SURAHS_META.find((s) => s.number === state.quran.lastSurah) || SURAHS_META[0];
-  const filteredSurahs = SURAHS_META.filter((s) => {
-    if (!surahSearchQuery) return true;
-    const q = surahSearchQuery.toLowerCase();
-    return (
+  return readerOpen ? renderReader(state) : renderSurahList(state);
+}
+
+function renderSurahList(state) {
+  const q = surahSearchQuery.toLowerCase();
+  const list = SURAHS_META.filter(
+    (s) =>
+      !q ||
       s.english.toLowerCase().includes(q) ||
       s.meaning.toLowerCase().includes(q) ||
       s.arabic.includes(surahSearchQuery) ||
       String(s.number) === q
-    );
-  });
+  );
+  return `
+    <div class="view-stack">
+      <div class="section-header-bar"><div><h2>The Noble Quran</h2></div></div>
+      <input type="text" id="surah-search-input" class="input-control" placeholder="Search 114 Surahs..." value="${escapeHtml(surahSearchQuery)}" />
+      <div class="surah-grid">
+        ${list
+          .map((s) => {
+            const resume = getResume(s.number);
+            return `
+          <div class="surah-row ${s.number === state.quran.lastSurah ? 'is-active' : ''}">
+            <button class="surah-item" data-surah-num="${s.number}">
+              <span class="surah-num">${s.number}</span>
+              <span class="surah-names">
+                <strong>${escapeHtml(s.english)}</strong>
+                <small>${resume ? `Continue from verse ${resume.ayah}` : `${escapeHtml(s.meaning)} • ${s.ayahs} Ayahs`}</small>
+              </span>
+              <span class="surah-ar">${escapeHtml(s.arabic)}</span>
+            </button>
+            ${downloadButton(s.number, escapeHtml(s.english))}
+          </div>`;
+          })
+          .join('') || '<div class="empty-state">No surah found.</div>'}
+      </div>
+    </div>
+  `;
+}
 
-  const verses = currentSurahData?.verses || [];
+function renderReader(state) {
+  const activeMeta = SURAHS_META.find((s) => s.number === state.quran.lastSurah) || SURAHS_META[0];
+  const verses = currentSurahData?.number === activeMeta.number ? currentSurahData.verses : [];
   const bookmarkedSet = new Set(state.quran.bookmarks || []);
   const visibleVerses = showBookmarksOnly
     ? verses.filter((v) => bookmarkedSet.has(`${activeMeta.number}:${v.numberInSurah}`))
     : verses;
-
   const isActiveAudioInSurah = playingSurahNum === activeMeta.number && playingAyahNum != null;
+  const resume = getResume(activeMeta.number);
+  const playLabel = isActiveAudioInSurah
+    ? !positionLive ? 'Loading… (tap to cancel)' : isAudioPaused ? '▶ Resume' : '⏸ Pause Recitation'
+    : resume ? `▶ Continue from verse ${resume.ayah}` : '▶ Listen (Alafasy)';
 
   return `
     <div class="view-stack">
-      <div class="section-header-bar">
-        <div>
-          <span class="eyebrow">Arabic & Sub-Down English Translation • Word Tracking</span>
-          <h2>The Noble Quran</h2>
+      <section class="card quran-reader">
+        <div class="reader-top">
+          <button class="btn btn-soft btn-sm" id="btn-surah-back">← All Surahs</button>
+          ${downloadButton(activeMeta.number, escapeHtml(activeMeta.english))}
         </div>
-        <div class="inline-actions">
-          <button class="btn btn-soft" id="btn-download-quran" ${offlineDownloadState.running ? 'disabled' : ''}>
-            ${
-              offlineDownloadState.running
-                ? `Downloading ${offlineDownloadState.done}/${offlineDownloadState.total}...`
-                : '⬇ Save All 114 Surahs Offline'
-            }
-          </button>
+        <div class="surah-banner">
+          <div>
+            <span class="pill-badge">${activeMeta.type} • Surah ${activeMeta.number} of 114 • ${activeMeta.ayahs} Ayahs</span>
+            <h2 class="surah-title-line">
+              <span>${escapeHtml(activeMeta.english)} — ${escapeHtml(activeMeta.meaning)}</span>
+              <span class="surah-title-ar">${escapeHtml(activeMeta.arabic)}</span>
+            </h2>
+          </div>
+          <div class="inline-actions">
+            <button class="btn btn-primary btn-sm" id="btn-play-surah" ${!verses.length ? 'disabled' : ''}>${playLabel}</button>
+            ${resume || isActiveAudioInSurah ? '<button class="btn btn-soft btn-sm" id="btn-restart-surah">⏮ Start from beginning</button>' : ''}
+            <button class="btn btn-soft btn-sm ${showBookmarksOnly ? 'is-active' : ''}" id="btn-quran-bookmarks">★ Bookmarks (${bookmarkedSet.size})</button>
+          </div>
         </div>
-      </div>
 
-      <div class="quran-layout">
-        <aside class="card surah-sidebar">
-          <div class="surah-sidebar-head">
-            <input
-              type="text"
-              id="surah-search-input"
-              class="input-control"
-              placeholder="Search 114 Surahs..."
-              value="${escapeHtml(surahSearchQuery)}"
-            />
-          </div>
-          <div class="surah-list">
-            ${filteredSurahs
-              .map(
-                (s) => `
-              <button class="surah-item ${s.number === activeMeta.number ? 'is-active' : ''}" data-surah-num="${s.number}">
-                <span class="surah-num">${s.number}</span>
-                <div class="surah-names">
-                  <strong>${escapeHtml(s.english)}</strong>
-                  <small>${escapeHtml(s.meaning)} • ${s.ayahs} Ayahs</small>
-                </div>
-                <span class="surah-ar">${escapeHtml(s.arabic)}</span>
-              </button>`
-              )
-              .join('')}
-          </div>
-        </aside>
+        <form class="ayah-jump" id="ayah-jump-form">
+          <label for="ayah-jump">Play from verse</label>
+          <input type="text" inputmode="numeric" id="ayah-jump" class="input-control compact" placeholder="1–${activeMeta.ayahs}" autocomplete="off" />
+          <button class="btn btn-soft btn-sm" type="submit">Go</button>
+        </form>
 
-        <section class="card quran-reader">
-          <div class="surah-banner">
+        <div class="quran-player-bar ${isActiveAudioInSurah ? 'is-visible' : ''}" id="quran-player-bar">
+          <div class="player-bar-info">
+            <span class="dot-live"></span>
             <div>
-              <span class="pill-badge">${activeMeta.type} • Surah ${activeMeta.number} of 114 • ${activeMeta.ayahs} Ayahs</span>
-              <h2 class="surah-title-line">
-                <span>${escapeHtml(activeMeta.english)} — ${escapeHtml(activeMeta.meaning)}</span>
-                <span class="surah-title-ar">${escapeHtml(activeMeta.arabic)}</span>
-              </h2>
-            </div>
-            <div class="inline-actions">
-              <button class="btn btn-primary btn-sm" id="btn-play-surah" ${!verses.length ? 'disabled' : ''}>
-                ${playContinuous && !isAudioPaused ? '⏸ Pause Recitation' : '▶ Listen (Alafasy)'}
-              </button>
-              <button class="btn btn-soft btn-sm ${showBookmarksOnly ? 'is-active' : ''}" id="btn-quran-bookmarks">
-                ★ Bookmarks (${bookmarkedSet.size})
-              </button>
+              <strong id="player-bar-title">${isActiveAudioInSurah ? `${escapeHtml(activeMeta.english)} • Ayah ${playingAyahNum}` : 'Recitation Ready'}</strong>
+              <small id="player-bar-word" class="player-word-preview">Alafasy recitation</small>
             </div>
           </div>
-
-          <div class="quran-toolbar">
-            <label class="inline-control">
-              <span>Translation:</span>
-              <select id="quran-edition-select" class="input-control compact">
-                ${TRANSLATION_EDITIONS.map(
-                  (ed) =>
-                    `<option value="${ed.id}" ${state.quran.translationEdition === ed.id ? 'selected' : ''}>${escapeHtml(ed.name)}</option>`
-                ).join('')}
-              </select>
-            </label>
-
-            <label class="inline-control">
-              <span>Arabic Size:</span>
-              <input type="range" id="quran-font-slider" min="22" max="44" value="${state.quran.arabicSize}" />
-            </label>
-
-            <label class="switch-label compact">
-              <input type="checkbox" id="quran-translit-toggle" ${state.quran.showTransliteration ? 'checked' : ''} />
-              <span>Transliteration</span>
-            </label>
-
-            <label class="inline-control">
-              <span>Highlight:</span>
-              <select id="quran-highlight-style" class="input-control compact">
-                <option value="text" ${(state.quran.highlightStyle || 'text') === 'text' ? 'selected' : ''}>Text Color Only</option>
-                <option value="box" ${state.quran.highlightStyle === 'box' ? 'selected' : ''}>Box Highlight</option>
-              </select>
-            </label>
-
-            <div class="inline-control color-swatches-control">
-              <span>Color:</span>
-              <div class="color-swatches" role="group" aria-label="Word highlight color">
-                ${HIGHLIGHT_COLORS.map(
-                  (c) => `
-                  <button
-                    type="button"
-                    class="color-swatch ${(state.quran.highlightColor || '#0e7a65').toLowerCase() === c.id ? 'is-active' : ''}"
-                    data-hl-color="${c.id}"
-                    style="background:${c.id}"
-                    title="${escapeHtml(c.name)}"
-                    aria-label="${escapeHtml(c.name)}"
-                  ></button>`
-                ).join('')}
-                <input
-                  type="color"
-                  id="quran-highlight-color"
-                  class="color-picker-input"
-                  value="${escapeHtml(state.quran.highlightColor || '#0e7a65')}"
-                  title="Pick custom color"
-                  aria-label="Custom highlight color"
-                />
-              </div>
-            </div>
+          <div class="player-bar-controls">
+            <button class="btn btn-soft btn-sm" id="btn-player-prev" title="Previous Ayah">⏮</button>
+            <button class="btn btn-primary btn-sm" id="btn-player-toggle">${isAudioPaused ? '▶ Resume' : '⏸ Pause'}</button>
+            <button class="btn btn-soft btn-sm" id="btn-player-next" title="Next Ayah">⏭</button>
+            <select id="btn-player-speed" class="input-control compact" title="Playback Speed">
+              ${[0.75, 1, 1.25].map((r) => `<option value="${r}" ${playbackRate === r ? 'selected' : ''}>${r}×</option>`).join('')}
+            </select>
+            <button class="btn btn-soft btn-sm" id="btn-player-stop" title="Stop">✕</button>
           </div>
+        </div>
 
-          <div class="quran-player-bar ${isActiveAudioInSurah ? 'is-visible' : ''}" id="quran-player-bar">
-            <div class="player-bar-info">
-              <span class="dot-live"></span>
-              <div>
-                <strong id="player-bar-title">
-                  ${isActiveAudioInSurah ? `${escapeHtml(activeMeta.english)} • Ayah ${playingAyahNum}` : 'Recitation Ready'}
-                </strong>
-                <small id="player-bar-word" class="player-word-preview">Tracking Arabic & English words as audio plays</small>
-              </div>
-            </div>
-            <div class="player-bar-controls">
-              <button class="btn btn-soft btn-sm" id="btn-player-prev" title="Previous Ayah">⏮</button>
-              <button class="btn btn-primary btn-sm" id="btn-player-toggle">${isAudioPaused ? '▶ Resume' : '⏸ Pause'}</button>
-              <button class="btn btn-soft btn-sm" id="btn-player-next" title="Next Ayah">⏭</button>
-              <select id="btn-player-speed" class="input-control compact" title="Playback Speed">
-                ${[0.75, 1, 1.25].map((r) => `<option value="${r}" ${playbackRate === r ? 'selected' : ''}>${r}×</option>`).join('')}
-              </select>
-              <button class="btn btn-soft btn-sm" id="btn-player-stop" title="Stop">✕</button>
-            </div>
-          </div>
+        ${activeMeta.number !== 1 && activeMeta.number !== 9 ? '<div class="bismillah-banner" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : ''}
 
-          ${
-            activeMeta.number !== 1 && activeMeta.number !== 9
-              ? `<div class="bismillah-banner" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>`
-              : ''
-          }
-
-          ${
-            isLoadingSurah
-              ? `<div class="empty-state">Loading Surah ${activeMeta.english} (Arabic & English translation)...</div>`
-              : surahError
-              ? `<div class="empty-state">
-                  <p>${escapeHtml(surahError)}</p>
-                  <button class="btn btn-primary btn-sm" id="btn-retry-surah">Retry Load</button>
-                </div>`
-              : !visibleVerses.length
-              ? `<div class="empty-state">No bookmarked verses in this Surah yet. Tap ☆ on any verse to bookmark it.</div>`
-              : `<div class="ayah-list" id="quran-ayah-list" data-highlight-style="${escapeHtml(state.quran.highlightStyle || 'text')}" style="--hl-color:${escapeHtml(state.quran.highlightColor || '#0e7a65')}">
-                  ${visibleVerses
-                    .map((v) => {
-                      const key = `${activeMeta.number}:${v.numberInSurah}`;
-                      const isBookmarked = bookmarkedSet.has(key);
-                      const isPlaying = playingSurahNum === activeMeta.number && playingAyahNum === v.numberInSurah;
-                      return `
-                        <article class="ayah-card ${isPlaying ? 'is-playing' : ''}" id="ayah-${v.numberInSurah}" data-ayah-num="${v.numberInSurah}">
-                          <div class="ayah-meta-row">
-                            <span class="ayah-badge">${activeMeta.number}:${v.numberInSurah}</span>
-                            <div class="ayah-actions">
-                              <button class="icon-mini-btn ${isPlaying && !isAudioPaused ? 'is-on' : ''}" data-play-ayah="${v.numberInSurah}" data-global-ayah="${v.globalNumber}" title="Play verse with word tracking">
-                                ${isPlaying && !isAudioPaused ? '⏸' : '▶'}
-                              </button>
-                              <button class="icon-mini-btn ${isBookmarked ? 'is-on' : ''}" data-bookmark-ayah="${key}" title="Bookmark verse">
-                                ${isBookmarked ? '★' : '☆'}
-                              </button>
-                              <button class="icon-mini-btn" data-copy-ayah="${v.numberInSurah}" title="Copy verse">📋</button>
-                            </div>
+        ${
+          surahError
+            ? `<div class="empty-state"><p>${escapeHtml(surahError)}</p><button class="btn btn-primary btn-sm" id="btn-retry-surah">Retry Load</button></div>`
+            : !verses.length
+            ? `<div class="empty-state">Loading Surah ${activeMeta.english}...</div>`
+            : !visibleVerses.length
+            ? '<div class="empty-state">No bookmarked verses in this Surah yet. Tap ☆ on any verse to bookmark it.</div>'
+            : `<div class="ayah-list" id="quran-ayah-list" data-highlight-style="${escapeHtml(state.quran.highlightStyle || 'text')}" style="--hl-color:${escapeHtml(state.quran.highlightColor || '#0e7a65')}">
+                ${visibleVerses
+                  .map((v) => {
+                    const key = `${activeMeta.number}:${v.numberInSurah}`;
+                    const isBookmarked = bookmarkedSet.has(key);
+                    const isPlaying = playingSurahNum === activeMeta.number && playingAyahNum === v.numberInSurah;
+                    return `
+                      <article class="ayah-card ${isPlaying ? 'is-playing' : ''}" id="ayah-${v.numberInSurah}" data-ayah-num="${v.numberInSurah}">
+                        <div class="ayah-meta-row">
+                          <span class="ayah-badge">${key}</span>
+                          <div class="ayah-actions">
+                            <button class="icon-mini-btn ${isPlaying && !isAudioPaused ? 'is-on' : ''}" data-play-ayah="${v.numberInSurah}" data-global-ayah="${v.globalNumber}" title="Play verse with word tracking">${isPlaying && !isAudioPaused ? '⏸' : '▶'}</button>
+                            <button class="icon-mini-btn ${isBookmarked ? 'is-on' : ''}" data-bookmark-ayah="${key}" title="Bookmark verse">${isBookmarked ? '★' : '☆'}</button>
+                            <button class="icon-mini-btn" data-copy-ayah="${v.numberInSurah}" title="Copy verse">📋</button>
                           </div>
-
-                          <p class="ayah-arabic" dir="rtl" style="font-size:${state.quran.arabicSize}px">
-                            ${renderArabicWordsHtml(v.arabic, v.numberInSurah, isPlaying ? activeWordIndex : 0)}
-                            <span class="ayah-end-mark">﴿${toArabicIndic(v.numberInSurah)}﴾</span>
-                          </p>
-
-                          ${
-                            state.quran.showTransliteration && v.transliteration
-                              ? `<p class="ayah-translit">${renderSubWordsHtml(v.transliteration, 'tr')}</p>`
-                              : ''
-                          }
-
-                          <p class="ayah-english">${renderSubWordsHtml(v.english, 'en')}</p>
-                        </article>
-                      `;
-                    })
-                    .join('')}
-                </div>`
-          }
-        </section>
-      </div>
+                        </div>
+                        <p class="ayah-arabic" dir="rtl" style="font-size:${state.quran.arabicSize}px">
+                          ${renderArabicWordsHtml(v.arabic, v.numberInSurah, isPlaying ? activeWordIndex : 0)}
+                          <span class="ayah-end-mark">﴿${toArabicIndic(v.numberInSurah)}﴾</span>
+                        </p>
+                        ${state.quran.showTransliteration && v.transliteration ? `<p class="ayah-translit">${renderSubWordsHtml(v.transliteration, 'tr')}</p>` : ''}
+                        <p class="ayah-english">${renderSubWordsHtml(v.english, 'en')}</p>
+                      </article>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </section>
     </div>
   `;
 }
@@ -467,7 +420,43 @@ function renderSubWordsHtml(text, kind) {
 }
 
 export function bindQuranEvents({ root, state, updateState, rerender, showToast }) {
-  ensureSurahLoaded(state, rerender);
+  if (downloaded === null) {
+    downloaded = new Set(); // prevents loading twice
+    downloadedSurahs().then((set) => { downloaded = set; rerender(); }).catch(() => {});
+  }
+  root.querySelectorAll('[data-download]').forEach((btn) => {
+    btn.addEventListener('click', () => startDownload(Number(btn.dataset.download), rerender, showToast));
+  });
+  if (readerOpen) ensureSurahLoaded(state, rerender);
+
+  root.querySelector('#btn-surah-back')?.addEventListener('click', () => {
+    showSurahList();
+    rerender();
+    window.scrollTo(0, listScrollY);
+  });
+
+  root.querySelector('#btn-restart-surah')?.addEventListener('click', () => {
+    const first = currentSurahData?.verses?.[0];
+    if (!first) return;
+    stopQuranAudio();
+    clearResume(state.quran.lastSurah);
+    playContinuous = true;
+    startPlayback(state.quran.lastSurah, first.numberInSurah, first.globalNumber, 0, rerender, showToast);
+  });
+
+  root.querySelector('#ayah-jump-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const verses = currentSurahData?.verses || [];
+    const num = parseVerseNumber(root.querySelector('#ayah-jump').value, verses.length);
+    const v = verses.find((item) => item.numberInSurah === num);
+    if (!v) {
+      showToast(`Type a verse number from 1 to ${verses.length}`);
+      return;
+    }
+    showBookmarksOnly = false;
+    playContinuous = true;
+    startPlayback(state.quran.lastSurah, num, v.globalNumber, 0, rerender, showToast);
+  });
 
   const searchInput = root.querySelector('#surah-search-input');
   searchInput?.addEventListener('input', (e) => {
@@ -485,68 +474,20 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
     btn.addEventListener('click', () => {
       const num = Number(btn.dataset.surahNum);
       stopQuranAudio();
-      currentSurahData = null;
+      listScrollY = window.scrollY;
+      readerOpen = true;
+      showBookmarksOnly = false;
+      surahError = '';
+      if (currentSurahData?.number !== num) currentSurahData = null;
       activeChapterAudioMeta = null;
-      updateState((s) => {
-        s.quran.lastSurah = num;
-        s.quran.lastAyah = 1;
-      });
+      updateState((s) => { s.quran.lastSurah = num; });
+      window.scrollTo(0, 0);
     });
   });
 
   root.querySelector('#btn-retry-surah')?.addEventListener('click', () => {
     currentSurahData = null;
     ensureSurahLoaded(state, rerender);
-  });
-
-  root.querySelector('#quran-edition-select')?.addEventListener('change', (e) => {
-    const edition = e.target.value;
-    currentSurahData = null;
-    updateState((s) => { s.quran.translationEdition = edition; });
-  });
-
-  root.querySelector('#quran-font-slider')?.addEventListener('input', (e) => {
-    const size = Number(e.target.value);
-    state.quran.arabicSize = size;
-    root.querySelectorAll('.ayah-arabic').forEach((el) => {
-      el.style.fontSize = `${size}px`;
-    });
-  });
-  root.querySelector('#quran-font-slider')?.addEventListener('change', (e) => {
-    updateState((s) => { s.quran.arabicSize = Number(e.target.value); });
-  });
-
-  root.querySelector('#quran-translit-toggle')?.addEventListener('change', (e) => {
-    updateState((s) => { s.quran.showTransliteration = e.target.checked; });
-  });
-
-  root.querySelector('#quran-highlight-style')?.addEventListener('change', (e) => {
-    const val = e.target.value === 'box' ? 'box' : 'text';
-    state.quran.highlightStyle = val;
-    const listEl = root.querySelector('#quran-ayah-list');
-    if (listEl) listEl.dataset.highlightStyle = val;
-    updateState((s) => { s.quran.highlightStyle = val; });
-  });
-
-  const applyColorChoice = (hex) => {
-    state.quran.highlightColor = hex;
-    const listEl = root.querySelector('#quran-ayah-list');
-    if (listEl) listEl.style.setProperty('--hl-color', hex);
-    updateState((s) => { s.quran.highlightColor = hex; });
-  };
-
-  root.querySelectorAll('[data-hl-color]').forEach((btn) => {
-    btn.addEventListener('click', () => applyColorChoice(btn.dataset.hlColor));
-  });
-
-  root.querySelector('#quran-highlight-color')?.addEventListener('input', (e) => {
-    const hex = e.target.value;
-    state.quran.highlightColor = hex;
-    const listEl = root.querySelector('#quran-ayah-list');
-    if (listEl) listEl.style.setProperty('--hl-color', hex);
-  });
-  root.querySelector('#quran-highlight-color')?.addEventListener('change', (e) => {
-    applyColorChoice(e.target.value);
   });
 
   root.querySelector('#btn-quran-bookmarks')?.addEventListener('click', () => {
@@ -612,23 +553,36 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
   root.querySelector('#btn-play-surah')?.addEventListener('click', () => {
     const verses = currentSurahData?.verses || [];
     if (!verses.length) return;
-    if (playContinuous && !isAudioPaused) {
-      pauseQuranAudio();
-      rerender();
-    } else if (playContinuous && isAudioPaused && audioEl) {
-      resumeQuranAudio(rerender);
-    } else {
-      playContinuous = true;
-      const startAyah = playingAyahNum || verses[0].numberInSurah;
-      const v = verses.find((item) => item.numberInSurah === startAyah) || verses[0];
-      startPlayback(state.quran.lastSurah, v.numberInSurah, v.globalNumber, 0, rerender, showToast);
+    const surah = state.quran.lastSurah;
+    if (playingSurahNum === surah && playingAyahNum != null && audioEl) {
+      if (!positionLive) {
+        stopQuranAudio();
+        rerender();
+        return;
+      }
+      if (isAudioPaused) {
+        playContinuous = true;
+        currentSingleAyahStopMs = null;
+        resumeQuranAudio(rerender);
+      } else {
+        pauseQuranAudio();
+        rerender();
+      }
+      return;
     }
+    const resume = getResume(surah);
+    const v = verses.find((item) => item.numberInSurah === resume?.ayah) || verses[0];
+    playContinuous = true;
+    startPlayback(surah, v.numberInSurah, v.globalNumber, 0, rerender, showToast, resume?.ms);
   });
 
   // Sticky player bar controls
   root.querySelector('#btn-player-toggle')?.addEventListener('click', () => {
     if (!audioEl) return;
-    if (isAudioPaused) resumeQuranAudio(rerender);
+    if (!positionLive) {
+      stopQuranAudio();
+      rerender();
+    } else if (isAudioPaused) resumeQuranAudio(rerender);
     else {
       pauseQuranAudio();
       rerender();
@@ -659,53 +613,99 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
     if (audioEl) audioEl.playbackRate = playbackRate;
   });
 
-  root.querySelector('#btn-download-quran')?.addEventListener('click', async () => {
-    if (offlineDownloadState.running) return;
-    const edition = state.quran.translationEdition || 'en.sahih';
-    offlineDownloadState = { running: true, done: 0, total: 114 };
-    rerender();
-
-    let downloaded = 0;
-    for (let n = 1; n <= 114; n++) {
-      const existing = await getCachedSurah(n, edition);
-      if (!existing) {
-        try {
-          const data = await fetchSurahFromApi(n, edition);
-          await saveCachedSurah(n, edition, data);
-        } catch {
-          offlineDownloadState.running = false;
-          rerender();
-          showToast(`Offline download paused at Surah ${n}. Check internet connection.`);
-          return;
-        }
-      }
-      downloaded++;
-      offlineDownloadState.done = downloaded;
-      if (downloaded % 5 === 0 || downloaded === 114) rerender();
-    }
-    offlineDownloadState.running = false;
-    rerender();
-    showToast('All 114 Surahs saved offline for instant Arabic + English reading!');
-  });
-
   // Restore highlight loop if audio is already playing across rerenders
   if (audioEl && !audioEl.paused && playingSurahNum === state.quran.lastSurah) {
     startHighlightLoop();
   }
 }
 
-async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerender, showToast) {
+async function startDownload(num, rerender, showToast) {
+  if (download) {
+    showToast('Please wait for the current download to finish');
+    return;
+  }
+  if (!globalThis.caches) {
+    showToast('Downloads need the app to be opened over HTTPS');
+    return;
+  }
+  download = { num, pct: 0 };
+  rerender();
+  const name = SURAHS_META.find((s) => s.number === num)?.english;
+  try {
+    await downloadSurah(num, (pct) => {
+      if (pct === download.pct) return;
+      download.pct = pct;
+      // paint the circle directly: re-drawing the page would disturb reading
+      document.querySelectorAll(`[data-dl="${num}"]`).forEach((el) => {
+        el.style.setProperty('--pct', pct);
+        el.setAttribute('aria-valuenow', pct);
+        el.firstElementChild.textContent = `${pct}%`;
+      });
+    });
+    downloaded.add(num);
+    showToast(`${name} saved for offline`);
+  } catch (err) {
+    showToast(
+      err?.name === 'QuotaExceededError'
+        ? 'Not enough storage space on this device'
+        : `Could not download ${name}. Check your connection.`
+    );
+  }
+  download = null;
+  rerender();
+}
+
+/** Remembers the verse and the exact moment, so Continue starts there next time */
+function savePosition() {
+  if (!positionLive || !playingSurahNum || !audioEl) return;
+  if (!activeChapterAudioMeta) {
+    saveResume(playingSurahNum, playingAyahNum, 0);
+    return;
+  }
+  const ms = audioEl.currentTime * 1000;
+  const ts = findTimestampAtMs(activeChapterAudioMeta.orderedTimestamps, ms);
+  if (ts) saveResume(playingSurahNum, ts.ayahNum, ms);
+}
+
+function loadChapter(src) {
+  return new Promise((resolve, reject) => {
+    const done = (fn) => () => {
+      audioEl.removeEventListener('loadedmetadata', ok);
+      audioEl.removeEventListener('error', fail);
+      fn();
+    };
+    const ok = done(resolve);
+    const fail = done(() => reject(new Error('audio failed to load')));
+    audioEl.addEventListener('loadedmetadata', ok);
+    audioEl.addEventListener('error', fail);
+    audioEl.src = src;
+    audioEl.load();
+  });
+}
+
+async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerender, showToast, resumeMs) {
   if (!audioEl) {
     audioEl = new Audio();
+    // keeps saving while the screen is off or the app is in the background
+    audioEl.addEventListener('timeupdate', () => { if (!audioEl.paused) savePosition(); });
+    window.addEventListener('pagehide', savePosition);
   }
+  savePosition();
+  positionLive = false;
+  const token = ++playToken;
+  audioEl.pause();
+  audioEl.onended = null;
+  audioEl.onerror = null;
 
   playingSurahNum = surahNum;
   playingAyahNum = ayahNum;
   playingGlobalAyah = globalNum;
   activeWordIndex = startWordIdx || 1;
   isAudioPaused = false;
+  rerender();
 
   const timingMeta = await fetchChapterTimings(surahNum);
+  if (token !== playToken) return;
 
   // Use exact chapter recitation stream with word segments when available
   if (timingMeta && timingMeta.timestampsByAyah.has(ayahNum)) {
@@ -713,43 +713,53 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
     const ts = timingMeta.timestampsByAyah.get(ayahNum);
     currentSingleAyahStopMs = playContinuous ? null : ts.to;
 
-    let seekMs = ts.from;
+    let seekMs = resumeMs >= ts.from && resumeMs < ts.to ? resumeMs : ts.from;
     if (startWordIdx > 0 && Array.isArray(ts.segments)) {
       const seg = ts.segments.find((s) => s[0] === startWordIdx);
       if (seg) seekMs = seg[1];
     }
 
-    const needsSrc = audioEl.src !== timingMeta.audioUrl;
-    if (needsSrc) {
-      audioEl.src = timingMeta.audioUrl;
-      await new Promise((resolve) => {
-        const onCanPlay = () => {
-          audioEl.removeEventListener('loadedmetadata', onCanPlay);
-          resolve();
-        };
-        audioEl.addEventListener('loadedmetadata', onCanPlay);
-        audioEl.load();
-      });
+    try {
+      if (audioSurah !== surahNum) {
+        audioSurah = null;
+        const saved = await readDownload(timingMeta.audioUrl);
+        const blobUrl = saved ? URL.createObjectURL(await saved.blob()) : null;
+        if (token !== playToken) return;
+        await loadChapter(blobUrl || timingMeta.audioUrl);
+        if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
+        audioBlobUrl = blobUrl;
+        audioSurah = surahNum;
+      }
+    } catch {
+      if (token !== playToken) return;
+      activeChapterAudioMeta = null;
+      playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast);
+      return;
     }
+    if (token !== playToken) return;
 
     audioEl.currentTime = Math.max(0, seekMs / 1000);
     audioEl.playbackRate = playbackRate;
 
     audioEl.onended = () => {
+      positionLive = false;
+      clearResume(surahNum); // finished: next time starts from the beginning
       stopQuranAudio();
       rerender();
-    };
-    audioEl.onerror = () => {
-      // Fallback to per-ayah MP3 if chapter stream fails
-      activeChapterAudioMeta = null;
-      playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast);
     };
 
     try {
       await audioEl.play();
+      if (token !== playToken) return;
+      positionLive = true;
+      savePosition();
       rerender();
+      updateActiveAyahCardInDom(ayahNum);
       startHighlightLoop(rerender);
     } catch {
+      if (token !== playToken) return;
+      stopQuranAudio();
+      rerender();
       showToast('Tap play again to allow audio playback');
     }
     return;
@@ -762,6 +772,8 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
 
 function playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast) {
   currentSingleAyahStopMs = null;
+  audioSurah = null;
+  const token = playToken;
   audioEl.src = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNum}.mp3`;
   audioEl.playbackRate = playbackRate;
   audioEl.onended = () => {
@@ -772,24 +784,32 @@ function playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast) 
         startPlayback(surahNum, next.numberInSurah, next.globalNumber, 0, rerender, showToast);
         return;
       }
+      positionLive = false;
+      clearResume(surahNum);
     }
     stopQuranAudio();
     rerender();
   };
   audioEl.onerror = () => {
+    positionLive = false;
     stopQuranAudio();
     rerender();
-    showToast('Audio recitation requires internet connection');
+    showToast('Download this surah, or connect to the internet, to listen');
   };
   audioEl.play().then(() => {
+    positionLive = true;
+    savePosition();
     rerender();
     startHighlightLoop(rerender);
   }).catch(() => {
-    showToast('Tap play again to allow audio playback');
+    if (token !== playToken) return;
+    stopQuranAudio();
+    rerender();
   });
 }
 
 function pauseQuranAudio() {
+  savePosition();
   if (audioEl) audioEl.pause();
   isAudioPaused = true;
   stopHighlightLoop();
@@ -816,6 +836,11 @@ function startHighlightLoop(rerender) {
     if (activeChapterAudioMeta) {
       // Single-ayah stop guard
       if (!playContinuous && currentSingleAyahStopMs != null && currentMs >= currentSingleAyahStopMs) {
+        // the single verse is done: continue from the one after it next time
+        const next = activeChapterAudioMeta.timestampsByAyah.get(playingAyahNum + 1);
+        positionLive = false;
+        if (next) saveResume(playingSurahNum, next.ayahNum, next.from);
+        else clearResume(playingSurahNum);
         stopQuranAudio();
         if (rerender) rerender();
         return;
@@ -857,17 +882,6 @@ function stopHighlightLoop() {
     cancelAnimationFrame(rafId);
     rafId = null;
   }
-}
-
-function findTimestampAtMs(ordered, ms) {
-  for (let i = 0; i < ordered.length; i++) {
-    const t = ordered[i];
-    if (ms >= t.from && ms <= t.to) return t;
-    if (i < ordered.length - 1 && ms > t.to && ms < ordered[i + 1].from) {
-      return ordered[i + 1];
-    }
-  }
-  return ordered[ordered.length - 1] || null;
 }
 
 function findWordProgressInSegments(ts, ms) {
@@ -1002,6 +1016,9 @@ function applyWordHighlightToDom(ayahNum, wordIdx, fillPct = 100) {
 }
 
 export function stopQuranAudio() {
+  savePosition();
+  positionLive = false;
+  playToken += 1;
   stopHighlightLoop();
   lastPaintKey = '';
   if (audioEl) {

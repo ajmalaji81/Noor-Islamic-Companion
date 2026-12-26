@@ -1,0 +1,117 @@
+// Where the listener stopped in each surah, and surahs downloaded for offline use
+
+const RESUME_KEY = 'noor_quran_resume_v1';
+export const AUDIO_CACHE = 'noor-quran-audio';
+export const EDITIONS = ['en.sahih', 'en.asad', 'en.yusufali', 'en.pickthall'];
+
+function readAll() {
+  try {
+    return JSON.parse(localStorage.getItem(RESUME_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAll(all) {
+  try {
+    localStorage.setItem(RESUME_KEY, JSON.stringify(all));
+  } catch {
+    // storage full or blocked: resume is skipped
+  }
+}
+
+export const getResume = (surah) => readAll()[surah] || null;
+
+export function saveResume(surah, ayah, ms = 0) {
+  writeAll({ ...readAll(), [surah]: { ayah, ms: Math.round(ms) } });
+}
+
+export function clearResume(surah) {
+  const all = readAll();
+  delete all[surah];
+  writeAll(all);
+}
+
+/** Verse number typed by the user (Western or Arabic digits), or null if out of range */
+export function parseVerseNumber(text, max) {
+  const clean = String(text ?? '')
+    .trim()
+    .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660);
+  if (!/^\d+$/.test(clean)) return null;
+  const n = Number(clean);
+  return n >= 1 && n <= max ? n : null;
+}
+
+/** Verse playing at this time. A verse ends where the next one starts, so `to` is excluded. */
+export function findTimestampAtMs(ordered, ms) {
+  return ordered.find((t) => ms < t.to) || ordered[ordered.length - 1] || null;
+}
+
+// The Android app already ships every surah inside it
+export const isBundledApp = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
+
+const marker = (n) => `/offline/surah/${n}`;
+
+export async function downloadedSurahs() {
+  const found = new Set();
+  if (!globalThis.caches) return found;
+  const cache = await caches.open(AUDIO_CACHE);
+  for (const req of await cache.keys()) {
+    const m = new URL(req.url).pathname.match(/^\/offline\/surah\/(\d+)$/);
+    if (m) found.add(Number(m[1]));
+  }
+  return found;
+}
+
+/** A downloaded copy of a file, or null */
+export async function readDownload(path) {
+  if (!globalThis.caches) return null;
+  try {
+    const cache = await caches.open(AUDIO_CACHE);
+    return (await cache.match(new URL(path, location.origin + '/').href)) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves one surah: audio, word timings and every translation */
+export async function downloadSurah(n, onProgress) {
+  const cache = await caches.open(AUDIO_CACHE);
+  const url = (path) => new URL(path, location.origin + '/').href;
+  const get = async (path) => {
+    const res = await fetch(url(path));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
+  };
+
+  const timingPath = `data/timings/${n}.json`;
+  const timing = await (await get(timingPath)).clone().json();
+  const { audio_url: audioUrl, file_size: fileSize } = timing.audio_file;
+
+  const res = await get(audioUrl);
+  const exact = Number(res.headers.get('Content-Length')) || 0;
+  const total = exact || Number(fileSize) || 0; // the listed size is only good enough for the progress circle
+  let received = 0;
+  const reader = res.body.getReader();
+  const counted = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        if (exact && received < exact) controller.error(new Error('Download was cut short'));
+        else controller.close();
+        return;
+      }
+      received += value.byteLength;
+      if (total) onProgress(Math.min(99, Math.floor((received / total) * 100)));
+      controller.enqueue(value);
+    }
+  });
+  await cache.put(url(`audio/quran/${n}.mp3`), new Response(counted, { headers: { 'Content-Type': 'audio/mpeg' } }));
+
+  for (const path of [timingPath, ...EDITIONS.map((e) => `data/quran/${e}/${n}.json`)]) {
+    await cache.put(url(path), await get(path));
+  }
+  // Written last, so a half-finished download never shows as saved
+  await cache.put(url(marker(n)), new Response('ok'));
+  navigator.storage?.persist?.();
+}

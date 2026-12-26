@@ -1680,6 +1680,7 @@ a {
 }
 
 .mosque-item-wrap {
+  flex-shrink: 0; /* scroll the list instead of squashing rows */
   border-radius: 14px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
@@ -2005,3 +2006,29 @@ a {
     font-weight: 700;
   }
 }
+
+/* Keep cards inside narrow phone screens */
+@media (max-width: 780px) {
+  .two-col-layout, .quran-layout { grid-template-columns: minmax(0, 1fr); }
+  [class*="prayer-row"] { flex-wrap: wrap; min-width: 0; }
+  .card-header, .place-search-box { flex-wrap: wrap; }
+  .place-search-box > input { flex: 1 1 160px; min-width: 0; }
+}
+
+.quote-card .card-footer-row, .dua-card .card-footer-row, .quote-card .inline-actions { flex-wrap: wrap; gap: 8px; }
+
+/* Quran: surah titles first, then the reader */
+.surah-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.surah-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding-right: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.surah-row.is-active { border-color: var(--emerald); }
+.surah-row .surah-item { flex: 1; min-width: 0; }
+.dl-btn { width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-alt); color: var(--emerald); cursor: pointer; }
+.dl-btn.is-saved { cursor: default; background: var(--emerald-soft); }
+.dl-ring { border: 0; cursor: default; background: conic-gradient(var(--emerald) calc(var(--pct) * 1%), var(--border) 0); }
+.dl-ring > span { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); font-size: 0.62rem; font-weight: 700; }
+.reader-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.ayah-jump { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0; font-size: 0.84rem; color: var(--ink-muted); }
+.ayah-jump .input-control { width: 100px; }
+.settings-card { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
+.settings-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.settings-preview { text-align: center; }

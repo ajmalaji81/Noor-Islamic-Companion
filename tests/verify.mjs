@@ -1,3 +1,4 @@
+import { parseVerseNumber, findTimestampAtMs } from '../js/quran-store.js';
 import assert from 'node:assert/strict';
 import {
   computePrayerTimes,
@@ -11,6 +12,16 @@ import { SURAHS_META, OFFLINE_STARTER_SURAHS } from '../js/data/surahs-meta.js';
 import { DUAS } from '../js/data/duas.js';
 import { DAILY_RAKATS, SPECIAL_RAKATS, PRAYER_POSTURE_STEPS } from '../js/data/rakat.js';
 import { INSPIRATION_QUOTES } from '../js/data/quotes.js';
+import fs from 'node:fs';
+import { characterSvg, postureFigures, scenePeriod, normalizeCompanion, COMPANIONS, POSES, STEP_POSES } from '../js/characters.js';
+import { RECITATIONS } from '../js/data/recitations.js';
+import { reciteButton } from '../js/recite.js';
+import { buildSalah, stageSvg, posePath, blendPose, POSES as SALAH_POSES, FRONT_VIEW, FLOOR, SALAH_AUDIO } from '../js/salah.js';
+import * as THREE from '../js/vendor/three.module.min.js';
+import { createFigure, pose3d } from '../js/salah3d.js';
+import { SALAH_SHOTS, mediaFor } from '../js/data/salah-shots.js';
+import { nextPosition, prevPosition } from '../js/views/rakat.js';
+import { fetchOverpass, parseMosques } from '../js/views/mosques.js';
 
 const testDate = new Date('2026-06-21T12:00:00Z'); // Summer solstice stress test (incl. high latitudes)
 
@@ -64,6 +75,152 @@ assert.equal(DAILY_RAKATS.length, 5, '5 daily prayers in Rakat guide');
 assert.ok(SPECIAL_RAKATS.length >= 5, 'Special prayers in Rakat guide');
 assert.equal(PRAYER_POSTURE_STEPS.length, 8, '8 posture walkthrough steps');
 assert.ok(INSPIRATION_QUOTES.length >= 20, 'Inspiration quotes populated');
+
+// 5. Companion characters render every pose
+for (const who of Object.keys(COMPANIONS)) {
+  for (const pose of POSES) {
+    const svg = characterSvg(who, pose);
+    assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), `${who}/${pose} is an SVG`);
+    assert.ok(!/undefined|NaN|null/.test(svg), `${who}/${pose} has a broken value`);
+    assert.equal((svg.match(/<g[ >]/g) || []).length, (svg.match(/<\/g>/g) || []).length, `${who}/${pose} groups balance`);
+  }
+}
+assert.equal(normalizeCompanion(undefined), 'girl', 'Old saved state falls back to a companion');
+assert.ok(characterSvg('<x>', '<y>').includes('nc-girl nc-pose-idle'), 'Unknown input is not echoed');
+for (const step of PRAYER_POSTURE_STEPS) {
+  assert.ok(STEP_POSES[step.step], `Step ${step.step} has a posture`);
+  for (const [pose] of STEP_POSES[step.step]) assert.ok(POSES.includes(pose), `Unknown pose ${pose}`);
+  assert.ok(postureFigures('boy', step.step).includes('<figure'), `Step ${step.step} renders`);
+}
+assert.deepEqual(['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', undefined].map(scenePeriod),
+  ['dawn', 'day', 'day', 'day', 'sunset', 'night', 'night']);
+
+// 6. Walkthrough order, forwards and back
+for (const total of [2, 3, 4]) {
+  const path = [{ rakat: 1, step: 0 }];
+  while (path.at(-1).step !== 7) {
+    path.push(nextPosition(path.at(-1), total));
+    assert.ok(path.length < 60, 'walkthrough must end');
+  }
+  const sittings = path.filter((p) => p.step === 6).map((p) => p.rakat);
+  assert.deepEqual(sittings, total === 2 ? [2] : [2, total], `${total} rakats: Tashahhud position`);
+  assert.equal(path.filter((p) => p.step === 0).length, 1, 'Opening Takbir happens once');
+  for (let i = path.length - 1; i > 0; i--) {
+    assert.deepEqual(prevPosition(path[i], total), path[i - 1], `${total} rakats: Previous from ${JSON.stringify(path[i])}`);
+  }
+}
+
+// 7. Every offline asset exists
+const swSource = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const assets = [...swSource.split('];')[0].matchAll(/'\/([^']+)'/g)].map((m) => m[1]);
+assert.ok(assets.includes('js/characters.js') && assets.includes('css/animations.css'), 'New files are precached');
+for (const asset of assets) {
+  assert.ok(fs.existsSync(new URL(`../${asset}`, import.meta.url)), `Precache file missing: ${asset}`);
+}
+// ...and every module the app imports is in that list
+for (const asset of assets.filter((a) => a.endsWith('.js'))) {
+  const code = fs.readFileSync(new URL(`../${asset}`, import.meta.url), 'utf8');
+  for (const [, spec] of code.matchAll(/from '(\.[^']+)'/g)) {
+    const dep = new URL(spec, `file:///${asset}`).pathname.slice(1);
+    assert.ok(assets.includes(dep), `${asset} imports ${dep}, which is not precached`);
+  }
+}
+
+// 8. Mosque search: 5 km limit, nearest first, backup server
+const origin = { lat: 25.2, lng: 55.27, name: 'Test' };
+const found = parseMosques([
+  { type: 'node', id: 1, lat: 25.23, lon: 55.27 },
+  { type: 'way', id: 2, center: { lat: 25.201, lon: 55.27 } },
+  { type: 'node', id: 3, lat: 25.3, lon: 55.27 }
+], origin);
+assert.deepEqual(found.map((m) => m.id), ['way-2', 'node-1'], 'Within 5 km, nearest first');
+
+const ok = { ok: true, json: async () => ({ elements: [1] }) };
+const hang = (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+let calls = [];
+const fake = (first) => async (url, { signal }) => (calls.push(url), calls.length === 1 ? first(signal) : ok);
+assert.deepEqual(await fetchOverpass('q', { fetchImpl: fake(async () => ok), backupDelay: 50 }), [1]);
+assert.equal(calls.length, 1, 'Fast first server: backup not used');
+for (const first of [hang, async () => ({ ok: false, status: 429 })]) {
+  calls = [];
+  assert.deepEqual(await fetchOverpass('q', { fetchImpl: fake(first), backupDelay: 20 }), [1], 'Backup answers');
+  assert.equal(calls.length, 2);
+}
+await assert.rejects(fetchOverpass('q', { fetchImpl: (u, { signal }) => hang(signal), backupDelay: 10, timeout: 40 }), 'Gives up after the time limit');
+
+// 9. Listen buttons: every Quran entry with Arabic has a valid cut of the recitation
+for (const item of [...DUAS, ...INSPIRATION_QUOTES]) {
+  if (!item.arabic) {
+    assert.equal(reciteButton(item.id), '', `${item.id} has no Arabic, so no button`);
+    continue;
+  }
+  assert.ok(reciteButton(item.id).includes('data-recite'), `${item.id} has a button`);
+  if (!/Quran \d+:\d+/.test(item.source)) continue;
+  const cut = RECITATIONS[item.id];
+  assert.ok(cut && cut.startMs < cut.endMs && cut.endMs - cut.startMs < 60000, `${item.id} recitation cut (rerun scripts/build-recitations.mjs)`);
+}
+
+// Quran: typed verse numbers and the boundary between verses
+assert.equal(parseVerseNumber(' 255 ', 286), 255);
+assert.equal(parseVerseNumber('٢٥٥', 286), 255);
+for (const bad of ['', '0', '287', '2.5', 'abc', '-1']) assert.equal(parseVerseNumber(bad, 286), null, bad);
+const verseTimes = [{ ayahNum: 1, from: 0, to: 100 }, { ayahNum: 2, from: 100, to: 200 }];
+assert.equal(findTimestampAtMs(verseTimes, 99).ayahNum, 1);
+assert.equal(findTimestampAtMs(verseTimes, 100).ayahNum, 2, 'Start of a verse belongs to that verse');
+assert.equal(findTimestampAtMs(verseTimes, 999).ayahNum, 2);
+
+// 10. Learn Salah: order of the prayer and the figure's posture
+for (const n of [2, 3, 4]) {
+  const steps = buildSalah(n);
+  const count = (title) => steps.filter((s) => s.title === title).length;
+  assert.equal(steps.filter((s) => s.pose === 'sujud').length, n * 2, 'Two Sujud each rakat');
+  assert.equal(count('Recite Al-Fatihah'), n);
+  assert.equal(count('Recite a short surah'), 2);
+  assert.deepEqual(steps.filter((s) => s.title === 'Tashahhud').map((s) => s.rakat), n === 2 ? [2] : [2, n]);
+  assert.equal(count('Opening Takbir'), 1);
+  assert.equal(steps.at(-1).pose, 'salam-left');
+  for (const s of steps) {
+    assert.ok(SALAH_POSES[s.pose] || FRONT_VIEW[s.pose], `pose ${s.pose}`);
+    if (s.audioId) assert.ok(SALAH_AUDIO.some((a) => a.id === s.audioId) && s.arabic && s.english, s.title);
+    for (const who of ['girl', 'boy']) assert.ok(!/undefined|NaN/.test(stageSvg(who, s.pose)), `${who} ${s.pose}`);
+  }
+}
+const { ruku, sujud, sit: sitting } = SALAH_POSES;
+assert.ok(Math.abs(ruku.shoulder[1] - ruku.hip[1]) <= 8, 'Ruku: back level');
+assert.ok(Math.hypot(ruku.hand[0] - ruku.knee[0], ruku.hand[1] - ruku.knee[1]) < 10, 'Ruku: hand on knee');
+for (const part of [sujud.head[1] + 23, sujud.hand[1] + 6, sujud.knee[1] + 13, sujud.toe[1] + 6]) {
+  assert.ok(Math.abs(part - FLOOR) <= 4, `Sujud: touches the floor (${part})`);
+}
+assert.ok(sujud.elbow[1] < FLOOR - 12, 'Sujud: elbow raised');
+assert.ok(sitting.head[1] < sitting.hip[1] - 80, 'Sitting: upright');
+assert.deepEqual(posePath('stand', 'sujud'), ['stand', 'kneel', 'sujud']);
+assert.deepEqual(blendPose(ruku, sujud, 1), sujud);
+
+// 11. Supplied clips and photos
+const shots = { boy: { sit: 'sit.jpg', ruku: 'ruku.mp4' } };
+assert.deepEqual(mediaFor(shots, 'boy', 'ruku'), { url: 'media/salah/boy/ruku.mp4', video: true });
+assert.equal(mediaFor(shots, 'boy', 'tashahhud').url, 'media/salah/boy/sit.jpg');
+assert.equal(mediaFor(shots, 'girl', 'ruku'), null, 'No file: the drawing is shown');
+assert.equal(mediaFor(null, 'boy', 'ruku'), null);
+for (const n of [2, 3, 4]) {
+  for (const s of buildSalah(n)) assert.ok(SALAH_SHOTS[s.pose], `A clip can be supplied for ${s.pose}`);
+}
+
+// 12. 3D figure: stands on the mat, never sinks through it, head turns the right way
+for (const who of ['girl', 'boy']) {
+  const figure = createFigure(THREE, who);
+  const heights = {};
+  for (const name of ['stand', 'takbir', 'folded', 'ruku', 'kneel', 'sujud', 'sit', 'salam-right', 'salam-left']) {
+    figure.apply(pose3d(name));
+    figure.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(figure.group);
+    assert.ok(Number.isFinite(box.min.y) && box.min.y > -0.12, `${who} ${name} goes through the floor: ${box.min.y}`);
+    assert.ok(box.min.y < 0.08, `${who} ${name} floats: ${box.min.y}`);
+    heights[name] = box.max.y;
+  }
+  assert.ok(heights.stand > heights.ruku && heights.ruku > heights.sujud, 'Stand is taller than Ruku, Ruku than Sujud');
+}
+assert.ok(pose3d('salam-right').turn > 0 && pose3d('salam-left').turn < 0, 'Right first, then left');
 
 console.log('ALL VERIFICATION CHECKS PASSED:', {
   citiesTested: sampleCities.length,

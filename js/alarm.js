@@ -5,14 +5,17 @@
 
 import { PRAYER_LABELS, getZonedParts } from './prayer-calc.js';
 
+// Bundled copies first (work offline), live CDN as a last resort
 const ADHAN_AUDIO_URLS = {
   short: [
-    'https://cdn.aladhan.com/audio/adhans/a1.mp3',
-    'https://cdn.aladhan.com/audio/adhans/a4.mp3'
+    'audio/adhan/a1.mp3',
+    'audio/adhan/a4.mp3',
+    'https://cdn.aladhan.com/audio/adhans/a1.mp3'
   ],
   long: [
-    'https://cdn.aladhan.com/audio/adhans/a4.mp3',
-    'https://cdn.aladhan.com/audio/adhans/a1.mp3'
+    'audio/adhan/a4.mp3',
+    'audio/adhan/a1.mp3',
+    'https://cdn.aladhan.com/audio/adhans/a4.mp3'
   ]
 };
 

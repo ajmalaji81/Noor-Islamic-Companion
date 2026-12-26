@@ -1,0 +1,24 @@
+{
+  "girl": {
+    "folded": "folded.jpg",
+    "ruku": "ruku.jpg",
+    "salam-left": "salam-left.jpg",
+    "salam-right": "salam-right.jpg",
+    "sit": "sit.jpg",
+    "stand": "stand.jpg",
+    "sujud": "sujud.jpg",
+    "takbir": "takbir.jpg",
+    "tashahhud": "tashahhud.jpg"
+  },
+  "boy": {
+    "folded": "folded.jpg",
+    "ruku": "ruku.jpg",
+    "salam-left": "salam-left.jpg",
+    "salam-right": "salam-right.jpg",
+    "sit": "sit.jpg",
+    "stand": "stand.jpg",
+    "sujud": "sujud.jpg",
+    "takbir": "takbir.jpg",
+    "tashahhud": "tashahhud.jpg"
+  }
+}

@@ -1,7 +1,13 @@
 import { bearingDegrees, haversineKm } from '../prayer-calc.js';
 import { escapeHtml } from './home.js';
 
-let radiusMeters = 5000;
+const MAX_RADIUS_METERS = 5000;
+const CACHE_KEY = 'noor_mosques_v1';
+const CACHE_FRESH_MS = 24 * 60 * 60 * 1000;
+const BACKUP_DELAY_MS = 2500;
+const REQUEST_TIMEOUT_MS = 12000;
+
+let radiusMeters = MAX_RADIUS_METERS; // filters the results; 5 km is always what gets fetched
 let mosquesList = [];
 let selectedMosqueId = null;
 let lastFetchKey = '';
@@ -13,96 +19,146 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass.kumi.systems/api/interpreter'
 ];
 
-export async function searchNearbyMosques(location, rerender, force = false) {
-  const key = `${location.lat.toFixed(4)},${location.lng.toFixed(4)}:${radiusMeters}`;
-  if (!force && lastFetchKey === key && (mosquesList.length || fetchError)) return;
-  if (isSearching) return;
+/** Asks the first server, adds the backup if it is slow or fails, and takes the first answer. */
+export async function fetchOverpass(query, { fetchImpl = fetch, backupDelay = BACKUP_DELAY_MS, timeout = REQUEST_TIMEOUT_MS } = {}) {
+  const abort = new AbortController();
+  const killTimer = setTimeout(() => abort.abort(), timeout);
+  let startBackup;
+  const backupDue = new Promise((resolve) => {
+    startBackup = resolve;
+  });
+  const hedgeTimer = setTimeout(startBackup, backupDelay);
 
-  isSearching = true;
-  fetchError = '';
-  lastFetchKey = key;
-  rerender();
+  const ask = async (endpoint) => {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: abort.signal
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    // A server that gave up part way reports it in "remark"
+    if (!Array.isArray(data.elements) || /error/i.test(data.remark || '')) throw new Error('Incomplete answer');
+    return data.elements;
+  };
 
-  const query = `[out:json][timeout:20];(node["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${location.lat},${location.lng});way["amenity"="place_of_worship"]["religion"="muslim"](around:${radiusMeters},${location.lat},${location.lng});node["building"="mosque"](around:${radiusMeters},${location.lat},${location.lng});way["building"="mosque"](around:${radiusMeters},${location.lat},${location.lng}););out center tags 60;`;
-
-  let parsed = null;
-  for (const endpoint of OVERPASS_ENDPOINTS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-        body: `data=${encodeURIComponent(query)}`
-      });
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (Array.isArray(data.elements)) {
-        parsed = data.elements;
-        break;
-      }
-    } catch {
-      // Try next mirror
-    }
-  }
-
-  if (parsed) {
-    const seen = new Set();
-    mosquesList = parsed
-      .map((el) => {
-        const lat = el.lat ?? el.center?.lat;
-        const lng = el.lon ?? el.center?.lon;
-        if (lat == null || lng == null) return null;
-        const tags = el.tags || {};
-        const name = tags['name:en'] || tags.name || tags['name:ar'] || 'Mosque / Masjid';
-        const dedupeKey = `${name}:${lat.toFixed(4)},${lng.toFixed(4)}`;
-        if (seen.has(dedupeKey)) return null;
-        seen.add(dedupeKey);
-
-        const distKm = haversineKm(location.lat, location.lng, lat, lng);
-        const bearing = bearingDegrees(location.lat, location.lng, lat, lng);
-        const streetLine = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
-        const address =
-          tags['addr:full'] ||
-          [streetLine, tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']]
-            .filter(Boolean)
-            .join(', ');
-
-        return {
-          id: `${el.type}-${el.id}`,
-          name,
-          arabicName: tags['name:ar'] || '',
-          lat,
-          lng,
-          distKm,
-          bearing,
-          cardinal: toCardinal(bearing),
-          address,
-          city: tags['addr:city'] || location.name || '',
-          phone: tags.phone || tags['contact:phone'] || '',
-          website: tags.website || tags['contact:website'] || '',
-          openingHours: tags.opening_hours || '',
-          wheelchair: tags.wheelchair || '',
-          womenArea: tags.female || tags.women || tags['prayer_room:women'] || '',
-          capacity: tags.capacity || '',
-          denomination: tags.denomination || '',
-          operator: tags.operator || '',
-          description: tags.description || tags.note || ''
-        };
+  try {
+    return await Promise.any([
+      ask(OVERPASS_ENDPOINTS[0]).catch((err) => {
+        startBackup();
+        throw err;
+      }),
+      backupDue.then(() => {
+        if (abort.signal.aborted) throw new Error('Not needed');
+        return ask(OVERPASS_ENDPOINTS[1]);
       })
-      .filter(Boolean)
-      .sort((a, b) => a.distKm - b.distKm);
+    ]);
+  } finally {
+    clearTimeout(killTimer);
+    clearTimeout(hedgeTimer);
+    abort.abort(); // cancel the slower request
+    startBackup();
+  }
+}
 
-    if (mosquesList.length && !mosquesList.some((m) => m.id === selectedMosqueId)) {
-      selectedMosqueId = mosquesList[0].id;
-    }
+export function parseMosques(elements, location) {
+  const seen = new Set();
+  return elements
+    .map((el) => {
+      const lat = el.lat ?? el.center?.lat;
+      const lng = el.lon ?? el.center?.lon;
+      if (lat == null || lng == null) return null;
+      const tags = el.tags || {};
+      const name = tags['name:en'] || tags.name || tags['name:ar'] || 'Mosque / Masjid';
+      const dedupeKey = `${name}:${lat.toFixed(4)},${lng.toFixed(4)}`;
+      if (seen.has(dedupeKey)) return null;
+      seen.add(dedupeKey);
 
-    if (!mosquesList.length) {
-      fetchError = `No mosques tagged in OpenStreetMap within ${(radiusMeters / 1000).toFixed(0)} km. Try increasing the radius or viewing mosques on Google.`;
-    }
-  } else {
-    mosquesList = [];
-    selectedMosqueId = null;
-    fetchError =
-      'Could not reach OpenStreetMap Overpass servers (offline or rate-limited). You can still open live Mosque details & directions directly in Google.';
+      const distKm = haversineKm(location.lat, location.lng, lat, lng);
+      if (distKm > MAX_RADIUS_METERS / 1000) return null;
+      const bearing = bearingDegrees(location.lat, location.lng, lat, lng);
+      const streetLine = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+      const address =
+        tags['addr:full'] ||
+        [streetLine, tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']]
+          .filter(Boolean)
+          .join(', ');
+
+      return {
+        id: `${el.type}-${el.id}`,
+        name,
+        arabicName: tags['name:ar'] || '',
+        lat,
+        lng,
+        distKm,
+        bearing,
+        cardinal: toCardinal(bearing),
+        address,
+        city: tags['addr:city'] || location.name || '',
+        phone: tags.phone || tags['contact:phone'] || '',
+        website: tags.website || tags['contact:website'] || '',
+        openingHours: tags.opening_hours || '',
+        wheelchair: tags.wheelchair || '',
+        womenArea: tags.female || tags.women || tags['prayer_room:women'] || '',
+        capacity: tags.capacity || '',
+        denomination: tags.denomination || '',
+        operator: tags.operator || '',
+        description: tags.description || tags.note || ''
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.distKm - b.distKm);
+}
+
+// Last result is kept so the list appears at once, and still works offline
+function readCache(location) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CACHE_KEY));
+    return haversineKm(location.lat, location.lng, saved.lat, saved.lng) < 0.25 ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(location, elements) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ lat: location.lat, lng: location.lng, at: Date.now(), elements }));
+  } catch {
+    // Storage full or unavailable: searching still works
+  }
+}
+
+function showResults(elements, location) {
+  mosquesList = parseMosques(elements, location);
+  if (mosquesList.length && !mosquesList.some((m) => m.id === selectedMosqueId)) {
+    selectedMosqueId = mosquesList[0].id;
+  }
+}
+
+export async function searchNearbyMosques(location, rerender, force = false) {
+  const key = `${location.lat.toFixed(4)},${location.lng.toFixed(4)}`;
+  if (!force && lastFetchKey === key) return;
+  lastFetchKey = key;
+  fetchError = '';
+
+  const cached = readCache(location);
+  showResults(cached?.elements || [], location);
+  isSearching = force || !cached || Date.now() - cached.at > CACHE_FRESH_MS;
+  rerender();
+  if (!isSearching) return;
+
+  const around = `(around:${MAX_RADIUS_METERS},${location.lat},${location.lng})`;
+  const query = `[out:json][timeout:10];(nwr["amenity"="place_of_worship"]["religion"="muslim"]${around};nwr["building"="mosque"]${around};);out center tags;`;
+
+  try {
+    const elements = await fetchOverpass(query);
+    if (lastFetchKey !== key) return; // the place changed while waiting
+    showResults(elements, location);
+    writeCache(location, elements);
+  } catch {
+    if (lastFetchKey !== key) return;
+    fetchError = 'Could not reach the OpenStreetMap servers (offline or busy). You can still open mosques and directions in Google.';
   }
 
   isSearching = false;
@@ -114,6 +170,8 @@ export function renderMosquesView({ state }) {
   const gmapsNearbyUrl = `https://www.google.com/maps/search/mosque/@${lat},${lng},14z`;
   const googleNearbySearchUrl = `https://www.google.com/search?q=${encodeURIComponent(`mosques near ${name}`)}`;
   const osmNearbyUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=14/${lat}/${lng}`;
+
+  const shown = mosquesList.filter((m) => m.distKm <= radiusMeters / 1000);
 
   return `
     <div class="view-stack">
@@ -135,7 +193,7 @@ export function renderMosquesView({ state }) {
             <span class="muted-text"> (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)</span>
           </div>
           <div class="chip-row">
-            ${[1000, 3000, 5000, 10000, 25000]
+            ${[1000, 3000, 5000]
               .map(
                 (r) => `
                 <button class="filter-pill ${radiusMeters === r ? 'is-active' : ''}" data-radius="${r}">
@@ -151,10 +209,10 @@ export function renderMosquesView({ state }) {
         <section class="card radar-card">
           <div class="card-header">
             <h3>Proximity Radar (${radiusMeters / 1000} km)</h3>
-            <span class="source-pill">${mosquesList.length} found</span>
+            <span class="source-pill">${shown.length} found${isSearching ? ' • updating…' : ''}</span>
           </div>
           <div class="radar-wrap">
-            ${renderRadarSvg(mosquesList, radiusMeters)}
+            ${renderRadarSvg(shown, radiusMeters)}
           </div>
           <div class="inline-actions centered">
             <a class="btn btn-soft btn-sm" href="${gmapsNearbyUrl}" target="_blank" rel="noopener noreferrer">View on Google Maps ↗</a>
@@ -165,12 +223,13 @@ export function renderMosquesView({ state }) {
 
         <section class="card">
           <h3>Closest Masjids & Details</h3>
+          ${shown.length > 30 ? '<p class="muted-text">Showing the 30 nearest.</p>' : ''}
           ${
-            isSearching
+            isSearching && !shown.length
               ? `<div class="empty-state">Searching nearby mosques around ${escapeHtml(name)}...</div>`
-              : fetchError && !mosquesList.length
+              : !shown.length
               ? `<div class="empty-state">
-                  <p>${escapeHtml(fetchError)}</p>
+                  <p>${escapeHtml(fetchError || `No mosques listed in OpenStreetMap within ${radiusMeters / 1000} km.`)}</p>
                   <div class="inline-actions centered">
                     <button class="btn btn-primary btn-sm" id="btn-mosques-retry">Retry Search</button>
                     <a class="btn btn-soft btn-sm" href="${gmapsNearbyUrl}" target="_blank" rel="noopener noreferrer">View on Google Maps ↗</a>
@@ -178,7 +237,8 @@ export function renderMosquesView({ state }) {
                   </div>
                 </div>`
               : `<div class="mosque-list">
-                  ${mosquesList
+                  ${shown
+                    .slice(0, 30)
                     .map((m, idx) => {
                       const distText =
                         m.distKm < 1
@@ -262,8 +322,6 @@ export function renderMosquesView({ state }) {
 }
 
 export function bindMosquesEvents({ root, state, rerender, detectGpsLocation }) {
-  searchNearbyMosques(state.location, rerender, false);
-
   root.querySelector('#btn-mosques-gps')?.addEventListener('click', () => {
     lastFetchKey = '';
     detectGpsLocation();
@@ -280,7 +338,7 @@ export function bindMosquesEvents({ root, state, rerender, detectGpsLocation }) 
   root.querySelectorAll('[data-radius]').forEach((btn) => {
     btn.addEventListener('click', () => {
       radiusMeters = Number(btn.dataset.radius);
-      searchNearbyMosques(state.location, rerender, true);
+      rerender(); // already fetched: just filter
     });
   });
 
@@ -298,6 +356,8 @@ export function bindMosquesEvents({ root, state, rerender, detectGpsLocation }) 
       }
     });
   });
+
+  searchNearbyMosques(state.location, rerender);
 }
 
 function renderRadarSvg(mosques, maxMeters) {

@@ -1,0 +1,127 @@
+/* Companion characters and motion */
+
+.nc { display: block; width: 100%; height: auto; overflow: visible; }
+
+.nc-body { animation: nc-breathe 3.6s ease-in-out infinite; transform-box: view-box; transform-origin: 100px 205px; }
+.nc-eyes { animation: nc-blink 4.5s infinite; transform-box: view-box; transform-origin: 100px 70px; }
+.nc-arm-wave { animation: nc-wave 1.1s ease-in-out 4; transform-box: view-box; transform-origin: 124px 112px; }
+/* Prayer postures stay still so they read as calm and exact */
+.posture-figure .nc-body { animation: none; }
+
+@keyframes nc-breathe { 50% { transform: scale(1.012, 1.02); } }
+@keyframes nc-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes nc-wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(16deg); } }
+
+/* Page enter (applied on navigation only) */
+.view-enter { animation: view-rise 0.35s ease-out; }
+@keyframes view-rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* Home scene */
+.companion-scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  min-height: 200px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 16px 20px 26px;
+  color: #162420;
+  box-shadow: var(--shadow);
+  isolation: isolate;
+}
+.scene-dawn { background: linear-gradient(#b9c6ee, #ffd9c2); }
+.scene-day { background: linear-gradient(#a8dcf5, #e8f7ef); }
+.scene-sunset { background: linear-gradient(#f2a477, #ffe0a8); }
+.scene-night { background: linear-gradient(#0b1a3a, #24406a); color: #f1eee7; }
+
+.scene-ground { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: #5f9e77; z-index: -1; }
+.scene-night .scene-ground { background: #1d4a3c; }
+.scene-mosque { position: absolute; right: 6%; bottom: 22px; width: 190px; opacity: 0.35; z-index: -1; fill: #0a4237; }
+.scene-night .scene-mosque { fill: #000; opacity: 0.45; }
+
+.scene-orb { position: absolute; top: 18px; right: 28px; width: 46px; height: 46px; border-radius: 50%; background: #ffe27a; box-shadow: 0 0 30px 8px rgba(255, 226, 122, 0.55); z-index: -1; animation: orb-glow 4s ease-in-out infinite; }
+.scene-night .scene-orb { background: transparent; box-shadow: inset -13px 6px 0 0 #fbe9a6; }
+@keyframes orb-glow { 50% { transform: scale(1.08); } }
+
+.scene-star { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #fff; z-index: -1; display: none; animation: twinkle 2.4s ease-in-out infinite; }
+.scene-night .scene-star { display: block; }
+@keyframes twinkle { 50% { opacity: 0.2; } }
+
+.scene-character { width: 130px; flex-shrink: 0; }
+.scene-talk { align-self: center; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-width: 0; }
+.speech-bubble {
+  position: relative;
+  background: #fff;
+  color: #162420;
+  border-radius: 16px;
+  padding: 10px 14px;
+  font-weight: 600;
+  animation: bubble-pop 0.5s 0.2s backwards cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.speech-bubble::before { content: ''; position: absolute; left: -8px; top: 50%; margin-top: -8px; border: 8px solid transparent; border-left: 0; border-right-color: #fff; }
+@keyframes bubble-pop { from { opacity: 0; transform: scale(0.6); } }
+
+.companion-picker { display: flex; gap: 6px; flex-wrap: wrap; }
+.companion-picker button { border: 1px solid rgba(22, 36, 32, 0.2); background: rgba(255, 255, 255, 0.75); color: #162420; border-radius: 999px; padding: 5px 14px; font-size: 0.8rem; cursor: pointer; }
+.companion-picker button[aria-pressed="true"] { background: #0f5c4d; border-color: #0f5c4d; color: #fff; font-weight: 700; }
+
+/* Rakat walkthrough */
+.posture-row { display: flex; justify-content: center; gap: 16px; margin: 6px 0 14px; }
+.posture-figure { flex: 0 1 180px; margin: 0; background: var(--emerald-soft); border-radius: var(--radius-sm); padding: 8px; animation: view-rise 0.35s ease-out; }
+.posture-figure figcaption { text-align: center; font-size: 0.8rem; font-weight: 600; color: var(--ink-muted); margin-top: 4px; }
+
+/* Tasbih */
+.tasbih-companion { position: relative; width: 70px; margin: -6px auto; }
+.react-hop .nc { animation: nc-hop 0.35s ease-out; }
+.react-cheer .nc { animation: nc-hop 0.5s ease-out 3; }
+@keyframes nc-hop { 45% { transform: translateY(-12px); } }
+.sparkle { position: absolute; color: var(--gold); font-size: 1.3rem; animation: sparkle-fly 1.2s ease-out both; }
+.sparkle:nth-of-type(1) { left: -18px; top: 10px; }
+.sparkle:nth-of-type(2) { right: -16px; top: 0; animation-delay: 0.15s; }
+.sparkle:nth-of-type(3) { right: -24px; top: 56px; animation-delay: 0.3s; }
+@keyframes sparkle-fly { 0% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px) scale(1.2); } }
+
+/* Alarm modal */
+.alarm-companion { width: 90px; margin: 0 auto 4px; }
+.alarm-modal-card { max-height: 92vh; overflow-y: auto; }
+@media (max-height: 560px) { .alarm-companion { display: none; } }
+
+@media (max-width: 480px) {
+  .companion-scene { padding: 70px 12px 26px; gap: 10px; }
+  .scene-character { width: 100px; }
+  .speech-bubble { font-size: 0.88rem; }
+  .scene-mosque { width: 140px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .sparkle { display: none; }
+}
+
+/* Learn Salah */
+.salah-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+.salah-stage-box { position: sticky; top: 84px; background: linear-gradient(#dff0f7, #f3ead6 78%, #7fae8c 78%, #5f9e77); border-radius: var(--radius); padding: 8px; }
+#salah-stage { position: relative; aspect-ratio: 320 / 295; width: min(100%, calc((100vh - 330px) * 320 / 295)); min-width: 220px; margin: 0 auto; display: flex; justify-content: center; min-width: 0; overflow: hidden; }
+#salah-stage canvas { width: 100%; height: 100%; cursor: grab; }
+#salah-views { margin-bottom: 6px; }
+#salah-stage [data-media] { position: absolute; inset: 0; object-fit: cover; animation: salah-fade 0.6s ease-in-out both; }
+@keyframes salah-fade { from { opacity: 0; } to { opacity: 1; } }
+#salah-stage svg, #salah-stage img, #salah-stage video { width: 100%; height: 100%; object-fit: contain; border-radius: var(--radius-sm); }
+.salah-picker { justify-content: center; }
+.salah-controls { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.salah-controls input { width: 100%; accent-color: #0b5d4b; cursor: pointer; }
+.salah-buttons { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; }
+.salah-buttons .btn-soft { background: #fff; color: #162420; }
+.salah-picker .filter-pill:not(.is-active) { background: #fff; color: #162420; }
+.salah-info { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; }
+.salah-arabic { font-family: var(--font-arabic); font-size: 1.7rem; line-height: 2.1; max-height: 260px; overflow-y: auto; color: var(--ink); }
+.salah-info .source-pill { align-self: flex-start; }
+@media (max-width: 780px) {
+  .salah-layout { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .salah-stage-box { top: 58px; z-index: 5; }
+  #salah-stage { width: min(100%, calc(34vh * 320 / 295)); }
+  .salah-arabic { font-size: 1.45rem; }
+}
+
+.salah-buttons .btn { padding-left: 4px; padding-right: 4px; white-space: nowrap; font-size: 0.85rem; justify-content: center; }
