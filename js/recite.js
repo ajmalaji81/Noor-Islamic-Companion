@@ -3,6 +3,7 @@
  * Quran text: Alafasy's recitation, cut to the words shown.
  * Other duas: the device's Arabic text-to-speech voice.
  */
+import { audioSource } from './quran-store.js';
 import { DUAS } from './data/duas.js';
 import { INSPIRATION_QUOTES } from './data/quotes.js';
 import { RECITATIONS } from './data/recitations.js';
@@ -78,7 +79,7 @@ function playOnline(id, ayahs, showToast, index = 0) {
 
 function playRecitation(id, { surah, startMs, endMs, ayahs }, showToast) {
   const end = endMs / 1000;
-  const player = new Audio(`/audio/quran/${surah}.mp3#t=${startMs / 1000},${end}`);
+  const player = new Audio(`${audioSource(`/audio/quran/${surah}.mp3`)}#t=${startMs / 1000},${end}`);
   audio = player;
   let fellBack = false;
   const fallback = () => {

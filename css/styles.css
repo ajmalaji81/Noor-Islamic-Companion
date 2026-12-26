@@ -2032,3 +2032,6 @@ a {
 .settings-card { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
 .settings-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .settings-preview { text-align: center; }
+
+.quran-player-bar { transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s; }
+.quran-player-bar.is-tucked { opacity: 0; transform: translateY(-16px); visibility: hidden; pointer-events: none; }

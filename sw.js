@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-app-v24';
+const CACHE_NAME = 'noor-app-v28';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -24,6 +24,7 @@ const SHELL_ASSETS = [
   '/js/data/cities.js',
   '/js/data/surahs-meta.js',
   '/js/data/duas.js',
+  '/js/data/duas-quran.js',
   '/js/data/rakat.js',
   '/js/data/quotes.js',
   '/js/views/home.js',

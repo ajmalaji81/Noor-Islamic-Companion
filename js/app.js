@@ -16,7 +16,7 @@ import { renderQuranView, bindQuranEvents, stopQuranAudio, showSurahList } from 
 import { renderSettingsView, bindSettingsEvents } from './views/settings.js';
 import { renderRakatView, bindRakatEvents } from './views/rakat.js';
 import { renderSalahView, bindSalahEvents } from './views/salah.js';
-import { renderDuasView, bindDuasEvents } from './views/duas.js';
+import { renderDuasView, bindDuasEvents, showDuaList } from './views/duas.js';
 import { renderTasbihView, bindTasbihEvents } from './views/tasbih.js';
 import { renderQuotesView, bindQuotesEvents } from './views/quotes.js';
 import { renderMosquesView, bindMosquesEvents } from './views/mosques.js';
@@ -188,6 +188,7 @@ function navigate(viewId) {
     stopQuranAudio();
   }
   if (viewId === 'quran') showSurahList();
+  if (viewId === 'duas') showDuaList();
   stopRecite();
   state.activeView = viewId;
   saveState();
@@ -485,6 +486,12 @@ let deferredInstallPrompt = null;
 function setupPwaInstall() {
   const installBtn = document.getElementById('btn-install-app');
   if (!installBtn) return;
+
+  // The Android app is already installed
+  if (window.Capacitor?.isNativePlatform?.()) {
+    installBtn.remove();
+    return;
+  }
 
   const isStandalone =
     window.matchMedia('(display-mode: standalone)').matches ||

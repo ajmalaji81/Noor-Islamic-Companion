@@ -2,7 +2,7 @@ import { SURAHS_META, OFFLINE_STARTER_SURAHS } from '../data/surahs-meta.js';
 import { escapeHtml } from './home.js';
 import {
   getResume, saveResume, clearResume, parseVerseNumber, findTimestampAtMs,
-  isBundledApp, downloadedSurahs, readDownload, downloadSurah
+  isInApp, audioSource, downloadedSurahs, readDownload, downloadSurah
 } from '../quran-store.js';
 
 let currentSurahData = null;
@@ -27,6 +27,8 @@ let download = null; // { num, pct } while one is in progress
 let playToken = 0; // cancels a playback that is still loading
 let audioSurah = null; // surah whose chapter file is loaded
 let audioBlobUrl = null;
+let playerTucked = false; // the player bar slides away so it does not cover the verses
+let tuckTimer = null;
 let positionLive = false; // true once the player is really at the listening position
 // Cache Quran.com chapter recitation timestamps keyed by surah number
 const chapterTimingsCache = new Map();
@@ -238,7 +240,7 @@ export function showSurahList() {
   showBookmarksOnly = false;
 }
 
-const isSaved = (n) => isBundledApp() || Boolean(downloaded?.has(n));
+const isSaved = (n) => isInApp(n) || Boolean(downloaded?.has(n));
 
 function downloadButton(n, name) {
   if (isSaved(n)) return `<span class="dl-btn is-saved" title="Available offline" aria-label="${name} is available offline">✓</span>`;
@@ -330,7 +332,7 @@ function renderReader(state) {
           <button class="btn btn-soft btn-sm" type="submit">Go</button>
         </form>
 
-        <div class="quran-player-bar ${isActiveAudioInSurah ? 'is-visible' : ''}" id="quran-player-bar">
+        <div class="quran-player-bar ${isActiveAudioInSurah ? 'is-visible' : ''} ${playerTucked ? 'is-tucked' : ''}" id="quran-player-bar">
           <div class="player-bar-info">
             <span class="dot-live"></span>
             <div>
@@ -428,6 +430,10 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
     btn.addEventListener('click', () => startDownload(Number(btn.dataset.download), rerender, showToast));
   });
   if (readerOpen) ensureSurahLoaded(state, rerender);
+
+  // A tap anywhere in the reader brings the player back
+  root.querySelector('.quran-reader')?.addEventListener('click', showPlayerBriefly, true);
+  if (!playerTucked) schedulePlayerTuck();
 
   root.querySelector('#btn-surah-back')?.addEventListener('click', () => {
     showSurahList();
@@ -619,6 +625,24 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
   }
 }
 
+function schedulePlayerTuck() {
+  clearTimeout(tuckTimer);
+  tuckTimer = setTimeout(() => {
+    const bar = document.getElementById('quran-player-bar');
+    if (!bar?.classList.contains('is-visible')) return;
+    // not while the speed list is being used
+    if (bar.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return schedulePlayerTuck();
+    playerTucked = true;
+    bar.classList.add('is-tucked');
+  }, 3000);
+}
+
+function showPlayerBriefly() {
+  playerTucked = false;
+  document.getElementById('quran-player-bar')?.classList.remove('is-tucked');
+  schedulePlayerTuck();
+}
+
 async function startDownload(num, rerender, showToast) {
   if (download) {
     showToast('Please wait for the current download to finish');
@@ -697,6 +721,7 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
   audioEl.onended = null;
   audioEl.onerror = null;
 
+  showPlayerBriefly();
   playingSurahNum = surahNum;
   playingAyahNum = ayahNum;
   playingGlobalAyah = globalNum;
@@ -725,7 +750,7 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
         const saved = await readDownload(timingMeta.audioUrl);
         const blobUrl = saved ? URL.createObjectURL(await saved.blob()) : null;
         if (token !== playToken) return;
-        await loadChapter(blobUrl || timingMeta.audioUrl);
+        await loadChapter(blobUrl || audioSource(timingMeta.audioUrl));
         if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
         audioBlobUrl = blobUrl;
         audioSurah = surahNum;

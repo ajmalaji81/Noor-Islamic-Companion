@@ -1,3 +1,5 @@
+import { QURAN_DUAS } from './duas-quran.js';
+
 export const DUA_CATEGORIES = [
   'All',
   'Morning & Evening',
@@ -9,7 +11,7 @@ export const DUA_CATEGORIES = [
   'Travel'
 ];
 
-export const DUAS = [
+const MAIN_DUAS = [
   {
     id: 'dua-1',
     title: 'Upon Waking Up',
@@ -245,3 +247,5 @@ export const DUAS = [
     source: 'Sahih al-Bukhari 1797, Sahih Muslim 1344'
   }
 ];
+
+export const DUAS = [...MAIN_DUAS, ...QURAN_DUAS];

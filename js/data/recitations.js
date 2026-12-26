@@ -57,6 +57,286 @@ export const RECITATIONS = {
    4339
   ]
  },
+ "dua-q-2-127": {
+  "surah": 2,
+  "startMs": 2749805,
+  "endMs": 2760320,
+  "ayahs": [
+   134
+  ]
+ },
+ "dua-q-2-128": {
+  "surah": 2,
+  "startMs": 2760375,
+  "endMs": 2786910,
+  "ayahs": [
+   135
+  ]
+ },
+ "dua-q-2-250": {
+  "surah": 2,
+  "startMs": 6015825,
+  "endMs": 6031170,
+  "ayahs": [
+   257
+  ]
+ },
+ "dua-q-3-8": {
+  "surah": 3,
+  "startMs": 144465,
+  "endMs": 162107,
+  "ayahs": [
+   301
+  ]
+ },
+ "dua-q-3-16": {
+  "surah": 3,
+  "startMs": 336895,
+  "endMs": 352710,
+  "ayahs": [
+   309
+  ]
+ },
+ "dua-q-3-38": {
+  "surah": 3,
+  "startMs": 896485,
+  "endMs": 910620,
+  "ayahs": [
+   331
+  ]
+ },
+ "dua-q-3-53": {
+  "surah": 3,
+  "startMs": 1227675,
+  "endMs": 1242880,
+  "ayahs": [
+   346
+  ]
+ },
+ "dua-q-3-147": {
+  "surah": 3,
+  "startMs": 3348685,
+  "endMs": 3374920,
+  "ayahs": [
+   440
+  ]
+ },
+ "dua-q-3-173": {
+  "surah": 3,
+  "startMs": 4062275,
+  "endMs": 4068180,
+  "ayahs": [
+   466
+  ]
+ },
+ "dua-q-3-193": {
+  "surah": 3,
+  "startMs": 4557885,
+  "endMs": 4586540,
+  "ayahs": [
+   486
+  ]
+ },
+ "dua-q-3-194": {
+  "surah": 3,
+  "startMs": 4586595,
+  "endMs": 4602520,
+  "ayahs": [
+   487
+  ]
+ },
+ "dua-q-5-83": {
+  "surah": 5,
+  "startMs": 2692055,
+  "endMs": 2700990,
+  "ayahs": [
+   752
+  ]
+ },
+ "dua-q-7-89": {
+  "surah": 7,
+  "startMs": 2141695,
+  "endMs": 2161970,
+  "ayahs": [
+   1043
+  ]
+ },
+ "dua-q-7-126": {
+  "surah": 7,
+  "startMs": 2732805,
+  "endMs": 2744610,
+  "ayahs": [
+   1080
+  ]
+ },
+ "dua-q-11-47": {
+  "surah": 11,
+  "startMs": 1128145,
+  "endMs": 1149950,
+  "ayahs": [
+   1520
+  ]
+ },
+ "dua-q-14-40": {
+  "surah": 14,
+  "startMs": 977566,
+  "endMs": 988693,
+  "ayahs": [
+   1790
+  ]
+ },
+ "dua-q-14-41": {
+  "surah": 14,
+  "startMs": 988693,
+  "endMs": 1000596,
+  "ayahs": [
+   1791
+  ]
+ },
+ "dua-q-17-80": {
+  "surah": 17,
+  "startMs": 1410545,
+  "endMs": 1426700,
+  "ayahs": [
+   2109
+  ]
+ },
+ "dua-q-18-10": {
+  "surah": 18,
+  "startMs": 102525,
+  "endMs": 121790,
+  "ayahs": [
+   2150
+  ]
+ },
+ "dua-q-21-83": {
+  "surah": 21,
+  "startMs": 1152865,
+  "endMs": 1161510,
+  "ayahs": [
+   2566
+  ]
+ },
+ "dua-q-21-89": {
+  "surah": 21,
+  "startMs": 1249185,
+  "endMs": 1258000,
+  "ayahs": [
+   2572
+  ]
+ },
+ "dua-q-23-29": {
+  "surah": 23,
+  "startMs": 399865,
+  "endMs": 412510,
+  "ayahs": [
+   2702
+  ]
+ },
+ "dua-q-23-97": {
+  "surah": 23,
+  "startMs": 1201005,
+  "endMs": 1207680,
+  "ayahs": [
+   2770
+  ]
+ },
+ "dua-q-23-118": {
+  "surah": 23,
+  "startMs": 1476625,
+  "endMs": 1486390,
+  "ayahs": [
+   2791
+  ]
+ },
+ "dua-q-25-65": {
+  "surah": 25,
+  "startMs": 997165,
+  "endMs": 1008470,
+  "ayahs": [
+   2920
+  ]
+ },
+ "dua-q-26-83": {
+  "surah": 26,
+  "startMs": 798075,
+  "endMs": 806110,
+  "ayahs": [
+   3015
+  ]
+ },
+ "dua-q-27-19": {
+  "surah": 27,
+  "startMs": 311635,
+  "endMs": 342960,
+  "ayahs": [
+   3178
+  ]
+ },
+ "dua-q-28-16": {
+  "surah": 28,
+  "startMs": 336465,
+  "endMs": 341635,
+  "ayahs": [
+   3268
+  ]
+ },
+ "dua-q-28-24": {
+  "surah": 28,
+  "startMs": 529885,
+  "endMs": 541140,
+  "ayahs": [
+   3276
+  ]
+ },
+ "dua-q-29-30": {
+  "surah": 29,
+  "startMs": 592245,
+  "endMs": 599360,
+  "ayahs": [
+   3370
+  ]
+ },
+ "dua-q-37-100": {
+  "surah": 37,
+  "startMs": 809755,
+  "endMs": 815020,
+  "ayahs": [
+   3888
+  ]
+ },
+ "dua-q-59-10": {
+  "surah": 59,
+  "startMs": 279815,
+  "endMs": 314980,
+  "ayahs": [
+   5136
+  ]
+ },
+ "dua-q-60-4": {
+  "surah": 60,
+  "startMs": 148482,
+  "endMs": 157840,
+  "ayahs": [
+   5154
+  ]
+ },
+ "dua-q-66-8": {
+  "surah": 66,
+  "startMs": 243725,
+  "endMs": 258140,
+  "ayahs": [
+   5237
+  ]
+ },
+ "dua-q-71-28": {
+  "surah": 71,
+  "startMs": 257915,
+  "endMs": 276540,
+  "ayahs": [
+   5447
+  ]
+ },
  "q1": {
   "surah": 94,
   "startMs": 16975,

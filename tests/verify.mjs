@@ -1,4 +1,4 @@
-import { parseVerseNumber, findTimestampAtMs } from '../js/quran-store.js';
+import { parseVerseNumber, findTimestampAtMs, audioSource } from '../js/quran-store.js';
 import assert from 'node:assert/strict';
 import {
   computePrayerTimes,
@@ -168,6 +168,12 @@ const verseTimes = [{ ayahNum: 1, from: 0, to: 100 }, { ayahNum: 2, from: 100, t
 assert.equal(findTimestampAtMs(verseTimes, 99).ayahNum, 1);
 assert.equal(findTimestampAtMs(verseTimes, 100).ayahNum, 2, 'Start of a verse belongs to that verse');
 assert.equal(findTimestampAtMs(verseTimes, 999).ayahNum, 2);
+
+// Android app: short surahs are inside it, the others come from the web
+assert.equal(audioSource('audio/quran/1.mp3', true), 'audio/quran/1.mp3');
+assert.match(audioSource('audio/quran/2.mp3', true), /^https:.*audio\/quran\/2\.mp3$/);
+assert.match(audioSource('/audio/quran/36.mp3', true), /^https:.*\/36\.mp3$/);
+assert.equal(audioSource('audio/quran/2.mp3', false), 'audio/quran/2.mp3');
 
 // 10. Learn Salah: order of the prayer and the figure's posture
 for (const n of [2, 3, 4]) {

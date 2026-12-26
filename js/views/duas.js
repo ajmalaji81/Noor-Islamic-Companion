@@ -1,10 +1,18 @@
 import { DUA_CATEGORIES, DUAS } from '../data/duas.js';
 import { escapeHtml } from './home.js';
-import { reciteButton, bindReciteButtons } from '../recite.js';
+import { reciteButton, bindReciteButtons, stopRecite } from '../recite.js';
 
 let activeCategory = 'All';
 let searchQuery = '';
 let favoritesOnly = false;
+let openId = null; // dua being read; null shows the list of titles
+let listScrollY = 0;
+let shownIds = []; // order of the list, for Previous and Next
+
+/** The Duas tab always opens on the list */
+export function showDuaList() {
+  openId = null;
+}
 
 export function renderDuasView({ state }) {
   const favSet = new Set(state.favorites.duas || []);
@@ -22,6 +30,10 @@ export function renderDuasView({ state }) {
     }
     return true;
   });
+
+  shownIds = filtered.map((d) => d.id);
+  const open = DUAS.find((d) => d.id === openId);
+  if (open) return renderDua(open, favSet);
 
   return `
     <div class="view-stack">
@@ -56,34 +68,20 @@ export function renderDuasView({ state }) {
       ${
         !filtered.length
           ? `<div class="card empty-state">No duas match your filter. Try clearing search or category.</div>`
-          : `<div class="duas-grid">
+          : `<div class="surah-grid">
               ${filtered
-                .map((d) => {
-                  const isFav = favSet.has(d.id);
-                  return `
-                    <article class="card dua-card">
-                      <div class="card-header">
-                        <div>
-                          <span class="eyebrow">${escapeHtml(d.category)}</span>
-                          <h3>${escapeHtml(d.title)}</h3>
-                        </div>
-                        <div class="ayah-actions">
-                          <button class="icon-mini-btn ${isFav ? 'is-on' : ''}" data-fav-dua="${d.id}" title="Save favorite">
-                            ${isFav ? '★' : '☆'}
-                          </button>
-                          <button class="icon-mini-btn" data-copy-dua="${d.id}" title="Copy Dua">📋</button>
-                        </div>
-                      </div>
-                      <p class="dua-arabic" dir="rtl">${escapeHtml(d.arabic)}</p>
-                      <p class="ayah-translit">${escapeHtml(d.transliteration)}</p>
-                      <p class="dua-english">${escapeHtml(d.english)}</p>
-                      <div class="card-footer-row">
-                        <span class="source-pill">${escapeHtml(d.source)}</span>
-                        ${reciteButton(d.id)}
-                      </div>
-                    </article>
-                  `;
-                })
+                .map(
+                  (d) => `
+                <div class="surah-row">
+                  <button class="surah-item" data-open-dua="${d.id}">
+                    <span class="surah-names">
+                      <strong>${favSet.has(d.id) ? '★ ' : ''}${escapeHtml(d.title)}</strong>
+                      <small>${escapeHtml(d.category)} • ${escapeHtml(d.source)}</small>
+                    </span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>`
+                )
                 .join('')}
             </div>`
       }
@@ -91,8 +89,53 @@ export function renderDuasView({ state }) {
   `;
 }
 
+function renderDua(d, favSet) {
+  const at = shownIds.indexOf(d.id);
+  const isFav = favSet.has(d.id);
+  return `
+    <div class="view-stack">
+      <article class="card dua-card">
+        <div class="reader-top">
+          <button class="btn btn-soft btn-sm" id="btn-dua-back">← All Duas</button>
+          <div class="ayah-actions">
+            <button class="icon-mini-btn ${isFav ? 'is-on' : ''}" data-fav-dua="${d.id}" title="Save favorite">${isFav ? '★' : '☆'}</button>
+            <button class="icon-mini-btn" data-copy-dua="${d.id}" title="Copy Dua">📋</button>
+          </div>
+        </div>
+        <span class="eyebrow">${escapeHtml(d.category)}</span>
+        <h3>${escapeHtml(d.title)}</h3>
+        <p class="dua-arabic" dir="rtl">${escapeHtml(d.arabic)}</p>
+        <p class="ayah-translit">${escapeHtml(d.transliteration)}</p>
+        <p class="dua-english">${escapeHtml(d.english)}</p>
+        <div class="card-footer-row">
+          <span class="source-pill">${escapeHtml(d.source)}</span>
+          ${reciteButton(d.id)}
+        </div>
+        <div class="walkthrough-nav">
+          <button class="btn btn-soft" data-open-dua="${shownIds[at - 1] || ''}" ${at > 0 ? '' : 'disabled'}>← Previous</button>
+          <button class="btn btn-soft" data-open-dua="${shownIds[at + 1] || ''}" ${at >= 0 && at < shownIds.length - 1 ? '' : 'disabled'}>Next →</button>
+        </div>
+      </article>
+    </div>`;
+}
+
 export function bindDuasEvents({ root, updateState, rerender, showToast }) {
   bindReciteButtons(root, showToast);
+  root.querySelectorAll('[data-open-dua]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (openId === null) listScrollY = window.scrollY;
+      stopRecite();
+      openId = btn.dataset.openDua;
+      rerender();
+      window.scrollTo(0, 0);
+    });
+  });
+  root.querySelector('#btn-dua-back')?.addEventListener('click', () => {
+    stopRecite();
+    openId = null;
+    rerender();
+    window.scrollTo(0, listScrollY);
+  });
   const input = root.querySelector('#dua-search-input');
   input?.addEventListener('input', (e) => {
     searchQuery = e.target.value;

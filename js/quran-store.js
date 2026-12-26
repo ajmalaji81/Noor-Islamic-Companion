@@ -47,8 +47,17 @@ export function findTimestampAtMs(ordered, ms) {
   return ordered.find((t) => ms < t.to) || ordered[ordered.length - 1] || null;
 }
 
-// The Android app already ships every surah inside it
-export const isBundledApp = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
+// The Android app ships only these short surahs (see scripts/prepare-www.mjs); the rest are downloaded
+export const APP_SURAHS = [1, 112, 113, 114];
+const AUDIO_HOST = 'https://raw.githubusercontent.com/ajmalaji81/Noor-Islamic-Companion/main/';
+export const isNativeApp = () => Boolean(globalThis.Capacitor?.isNativePlatform?.());
+export const isInApp = (n) => isNativeApp() && APP_SURAHS.includes(n);
+
+/** Where to get a recitation file that may not be inside the Android app */
+export function audioSource(path, native = isNativeApp()) {
+  const m = String(path).match(/^\/?audio\/quran\/(\d+)\.mp3$/);
+  return native && m && !APP_SURAHS.includes(Number(m[1])) ? `${AUDIO_HOST}audio/quran/${m[1]}.mp3` : path;
+}
 
 const marker = (n) => `/offline/surah/${n}`;
 
@@ -88,7 +97,7 @@ export async function downloadSurah(n, onProgress) {
   const timing = await (await get(timingPath)).clone().json();
   const { audio_url: audioUrl, file_size: fileSize } = timing.audio_file;
 
-  const res = await get(audioUrl);
+  const res = await get(audioSource(audioUrl));
   const exact = Number(res.headers.get('Content-Length')) || 0;
   const total = exact || Number(fileSize) || 0; // the listed size is only good enough for the progress circle
   let received = 0;
