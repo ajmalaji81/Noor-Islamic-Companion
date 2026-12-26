@@ -17,4 +17,5 @@ for (const f of ['index.html', 'manifest.json', 'css', 'js', 'icons', 'data', 'a
     }
   });
 }
+await import('./setup-android-native.mjs');
 console.log('www ready');

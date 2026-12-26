@@ -1,4 +1,6 @@
-export const INSPIRATION_QUOTES = [
+import { QURAN_QUOTES } from './quotes-quran.js';
+
+const MAIN_QUOTES = [
   {
     id: 'q1',
     topic: 'Hope & Ease',
@@ -168,3 +170,6 @@ export const INSPIRATION_QUOTES = [
     source: 'Sahih al-Bukhari 6464'
   }
 ];
+
+// Only quotes with their Arabic are shown; add `arabic` to a hadith above to bring it back
+export const INSPIRATION_QUOTES = [...MAIN_QUOTES, ...QURAN_QUOTES].filter((q) => q.arabic);

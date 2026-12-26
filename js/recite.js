@@ -31,6 +31,7 @@ export const recitingId = () => playingId;
 
 export function startRecite(id, showToast) {
   stopRecite();
+  globalThis.dispatchEvent?.(new Event('noor:other-audio'));
   playingId = id;
   refreshButtons();
   if (RECITATIONS[id]) playRecitation(id, RECITATIONS[id], showToast);

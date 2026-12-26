@@ -4,6 +4,16 @@ import {
   getResume, saveResume, clearResume, parseVerseNumber, findTimestampAtMs,
   isInApp, audioSource, downloadedSurahs, readDownload, downloadSurah
 } from '../quran-store.js';
+import { onMediaAction, showMedia, hideMedia } from '../media-controls.js';
+
+const LISTEN_LANGUAGES = { ar: 'العربية', en: 'English', ta: 'தமிழ்' };
+const READER_NAMES = { ar: 'Mishary Alafasy', en: 'English • Ibrahim Walk', ta: 'தமிழ் • QuranEnc.com' };
+
+// Recorded translations, one file per verse
+const TRANSLATION_AUDIO = {
+  en: { name: 'English', url: (surah, ayah, globalNum) => `https://cdn.islamic.network/quran/audio/192/en.walk/${globalNum}.mp3` },
+  ta: { name: 'Tamil', url: (surah, ayah) => `https://d.quranenc.com/data/audio/tamil_omar_brief/${String(surah).padStart(3, '0')}${String(ayah).padStart(3, '0')}.mp3` }
+};
 
 let currentSurahData = null;
 let isLoadingSurah = false;
@@ -24,6 +34,8 @@ let readerOpen = false;
 let listScrollY = 0;
 let downloaded = null; // Set of surah numbers saved for offline use
 let download = null; // { num, pct } while one is in progress
+let ui = null; // the latest app callbacks, for the notification buttons
+let playingLang = 'ar'; // language of the current playback
 let playToken = 0; // cancels a playback that is still loading
 let audioSurah = null; // surah whose chapter file is loaded
 let audioBlobUrl = null;
@@ -235,7 +247,6 @@ export async function ensureSurahLoaded(state, rerender) {
 
 /** The Quran tab always opens on the list of surah titles */
 export function showSurahList() {
-  stopQuranAudio();
   readerOpen = false;
   showBookmarksOnly = false;
 }
@@ -302,11 +313,11 @@ function renderReader(state) {
   const resume = getResume(activeMeta.number);
   const playLabel = isActiveAudioInSurah
     ? !positionLive ? 'Loading… (tap to cancel)' : isAudioPaused ? '▶ Resume' : '⏸ Pause Recitation'
-    : resume ? `▶ Continue from verse ${resume.ayah}` : '▶ Listen (Alafasy)';
+    : resume ? `▶ Continue from verse ${resume.ayah}` : `▶ Listen (${LISTEN_LANGUAGES[listenLanguage(state)]})`;
 
   return `
     <div class="view-stack">
-      <section class="card quran-reader">
+      <section class="card quran-reader" data-surah="${activeMeta.number}">
         <div class="reader-top">
           <button class="btn btn-soft btn-sm" id="btn-surah-back">← All Surahs</button>
           ${downloadButton(activeMeta.number, escapeHtml(activeMeta.english))}
@@ -326,6 +337,13 @@ function renderReader(state) {
           </div>
         </div>
 
+        <div class="chip-row listen-row">
+          <span class="muted-label">Listen in</span>
+          ${Object.entries(LISTEN_LANGUAGES)
+            .map(([id, name]) => `<button class="filter-pill ${listenLanguage(state) === id ? 'is-active' : ''}" data-listen="${id}">${name}</button>`)
+            .join('')}
+        </div>
+
         <form class="ayah-jump" id="ayah-jump-form">
           <label for="ayah-jump">Play from verse</label>
           <input type="text" inputmode="numeric" id="ayah-jump" class="input-control compact" placeholder="1–${activeMeta.ayahs}" autocomplete="off" />
@@ -337,7 +355,7 @@ function renderReader(state) {
             <span class="dot-live"></span>
             <div>
               <strong id="player-bar-title">${isActiveAudioInSurah ? `${escapeHtml(activeMeta.english)} • Ayah ${playingAyahNum}` : 'Recitation Ready'}</strong>
-              <small id="player-bar-word" class="player-word-preview">Alafasy recitation</small>
+              <small id="player-bar-word" class="player-word-preview">${READER_NAMES[listenLanguage(state)]}</small>
             </div>
           </div>
           <div class="player-bar-controls">
@@ -381,7 +399,8 @@ function renderReader(state) {
                           <span class="ayah-end-mark">﴿${toArabicIndic(v.numberInSurah)}﴾</span>
                         </p>
                         ${state.quran.showTransliteration && v.transliteration ? `<p class="ayah-translit">${renderSubWordsHtml(v.transliteration, 'tr')}</p>` : ''}
-                        <p class="ayah-english">${renderSubWordsHtml(v.english, 'en')}</p>
+                        <p class="ayah-english" lang="${state.quran.translationEdition === 'ta.omar' ? 'ta' : 'en'}">${renderSubWordsHtml(v.english, 'en')}</p>${v.footnotes ? `
+                        <p class="ayah-footnote">${escapeHtml(v.footnotes)}</p>` : ''}
                       </article>`;
                   })
                   .join('')}
@@ -421,7 +440,11 @@ function renderSubWordsHtml(text, kind) {
     .join(' ');
 }
 
-export function bindQuranEvents({ root, state, updateState, rerender, showToast }) {
+export function bindQuranEvents({ root, state, updateState, rerender: appRerender, showToast }) {
+  // playback goes on in other tabs; only redraw while the Quran screen is showing
+  const rerender = () => { if (document.querySelector('.quran-reader, #surah-search-input')) appRerender(); };
+  ui = { state, updateState, rerender, showToast };
+  onMediaAction(handleMediaAction);
   if (downloaded === null) {
     downloaded = new Set(); // prevents loading twice
     downloadedSurahs().then((set) => { downloaded = set; rerender(); }).catch(() => {});
@@ -479,13 +502,11 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
   root.querySelectorAll('[data-surah-num]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const num = Number(btn.dataset.surahNum);
-      stopQuranAudio();
       listScrollY = window.scrollY;
       readerOpen = true;
       showBookmarksOnly = false;
       surahError = '';
       if (currentSurahData?.number !== num) currentSurahData = null;
-      activeChapterAudioMeta = null;
       updateState((s) => { s.quran.lastSurah = num; });
       window.scrollTo(0, 0);
     });
@@ -494,6 +515,22 @@ export function bindQuranEvents({ root, state, updateState, rerender, showToast 
   root.querySelector('#btn-retry-surah')?.addEventListener('click', () => {
     currentSurahData = null;
     ensureSurahLoaded(state, rerender);
+  });
+
+  root.querySelectorAll('[data-listen]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.listen === listenLanguage(state)) return;
+      // if something is playing, carry on from the same verse in the new language
+      const restart = playingSurahNum === state.quran.lastSurah && !isAudioPaused && positionLive;
+      const verse = currentSurahData?.verses?.find((v) => v.numberInSurah === playingAyahNum);
+      const continuous = playContinuous;
+      stopQuranAudio();
+      updateState((s) => { s.quran.listenLanguage = btn.dataset.listen; });
+      if (restart && verse) {
+        playContinuous = continuous;
+        startPlayback(state.quran.lastSurah, verse.numberInSurah, verse.globalNumber, 0, rerender, showToast);
+      }
+    });
   });
 
   root.querySelector('#btn-quran-bookmarks')?.addEventListener('click', () => {
@@ -643,6 +680,44 @@ function showPlayerBriefly() {
   schedulePlayerTuck();
 }
 
+function syncMedia() {
+  const meta = SURAHS_META.find((s) => s.number === playingSurahNum);
+  if (!meta) return;
+  let ayah = playingAyahNum;
+  // worked out from the clock, because the screen is not updated while the phone is locked
+  if (positionLive && activeChapterAudioMeta) {
+    ayah = findTimestampAtMs(activeChapterAudioMeta.orderedTimestamps, audioEl.currentTime * 1000)?.ayahNum || ayah;
+  }
+  showMedia({ title: `${meta.number}. ${meta.english}`, subtitle: `Verse ${ayah} • ${READER_NAMES[playingLang]}`, playing: !isAudioPaused });
+}
+
+/** Next or previous surah, from its first verse */
+function skipSurah(step) {
+  if (!playingSurahNum || !ui) return;
+  const num = ((playingSurahNum - 1 + step + 114) % 114) + 1;
+  const firstGlobal = SURAHS_META.filter((s) => s.number < num).reduce((sum, s) => sum + s.ayahs, 0) + 1;
+  const following = document.querySelector(`.quran-reader[data-surah="${playingSurahNum}"]`);
+  playContinuous = true;
+  startPlayback(num, 1, firstGlobal, 0, ui.rerender, ui.showToast);
+  if (following) ui.updateState((s) => { s.quran.lastSurah = num; });
+}
+
+function handleMediaAction(action) {
+  if (!playingSurahNum) return;
+  if (action === 'next') skipSurah(1);
+  else if (action === 'prev') skipSurah(-1);
+  else if (action === 'stop') {
+    stopQuranAudio();
+    ui?.rerender();
+  } else if (!positionLive) return;
+  else if (action === 'pause') {
+    pauseQuranAudio();
+    ui?.rerender();
+  } else if (action === 'play' && isAudioPaused) {
+    resumeQuranAudio(ui.rerender);
+  }
+}
+
 async function startDownload(num, rerender, showToast) {
   if (download) {
     showToast('Please wait for the current download to finish');
@@ -711,13 +786,33 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
   if (!audioEl) {
     audioEl = new Audio();
     // keeps saving while the screen is off or the app is in the background
-    audioEl.addEventListener('timeupdate', () => { if (!audioEl.paused) savePosition(); });
+    audioEl.addEventListener('timeupdate', () => {
+      if (audioEl.paused) return;
+      savePosition();
+      syncMedia();
+    });
+    // a phone call or unplugged headphones pauses the audio without going through our buttons
+    audioEl.addEventListener('pause', () => {
+      if (!positionLive || isAudioPaused || audioEl.ended) return;
+      isAudioPaused = true;
+      stopHighlightLoop();
+      syncMedia();
+      ui?.rerender();
+    });
+    // Listen buttons and the adhan take over from the recitation
+    window.addEventListener('noor:other-audio', () => {
+      if (!playingSurahNum || isAudioPaused) return;
+      if (!positionLive) stopQuranAudio();
+      else pauseQuranAudio();
+      ui?.rerender();
+    });
     window.addEventListener('pagehide', savePosition);
   }
   savePosition();
   positionLive = false;
   const token = ++playToken;
   audioEl.pause();
+  playingLang = listenLanguage(ui.state);
   audioEl.onended = null;
   audioEl.onerror = null;
 
@@ -727,7 +822,15 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
   playingGlobalAyah = globalNum;
   activeWordIndex = startWordIdx || 1;
   isAudioPaused = false;
+  syncMedia();
   rerender();
+
+  if (playingLang !== 'ar') {
+    activeChapterAudioMeta = null;
+    activeWordIndex = 0;
+    playTranslation(surahNum, ayahNum, globalNum, token, rerender, showToast);
+    return;
+  }
 
   const timingMeta = await fetchChapterTimings(surahNum);
   if (token !== playToken) return;
@@ -795,6 +898,53 @@ async function startPlayback(surahNum, ayahNum, globalNum, startWordIdx, rerende
   playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast);
 }
 
+const listenLanguage = (state) => (LISTEN_LANGUAGES[state.quran.listenLanguage] ? state.quran.listenLanguage : 'ar');
+
+/** English or Tamil, one verse after another */
+async function playTranslation(surahNum, ayahNum, globalNum, token, rerender, showToast) {
+  currentSingleAyahStopMs = null;
+  audioSurah = null;
+  const last = SURAHS_META.find((s) => s.number === surahNum).ayahs;
+
+  const started = () => {
+    positionLive = true;
+    savePosition();
+    rerender();
+    updateActiveAyahCardInDom(ayahNum);
+  };
+  const finished = () => {
+    if (token !== playToken) return;
+    if (playContinuous && ayahNum < last) {
+      startPlayback(surahNum, ayahNum + 1, globalNum + 1, 0, rerender, showToast);
+      return;
+    }
+    positionLive = false;
+    if (ayahNum < last) saveResume(surahNum, ayahNum + 1, 0);
+    else clearResume(surahNum);
+    stopQuranAudio();
+    rerender();
+  };
+  const failed = (message) => {
+    if (token !== playToken) return;
+    positionLive = false;
+    stopQuranAudio();
+    rerender();
+    showToast(message);
+  };
+
+  const { name, url } = TRANSLATION_AUDIO[playingLang];
+  audioEl.src = url(surahNum, ayahNum, globalNum);
+  audioEl.playbackRate = playbackRate;
+  audioEl.onended = finished;
+  audioEl.onerror = () => failed(`${name} audio needs an internet connection`);
+  try {
+    await audioEl.play();
+    if (token === playToken) started();
+  } catch {
+    failed(`${name} audio could not be played. Check your connection.`);
+  }
+}
+
 function playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast) {
   currentSingleAyahStopMs = null;
   audioSurah = null;
@@ -802,7 +952,7 @@ function playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast) 
   audioEl.src = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNum}.mp3`;
   audioEl.playbackRate = playbackRate;
   audioEl.onended = () => {
-    if (playContinuous && currentSurahData?.verses) {
+    if (playContinuous && currentSurahData?.number === surahNum) {
       const idx = currentSurahData.verses.findIndex((v) => v.numberInSurah === playingAyahNum);
       const next = currentSurahData.verses[idx + 1];
       if (next) {
@@ -835,15 +985,17 @@ function playPerAyahFallback(surahNum, ayahNum, globalNum, rerender, showToast) 
 
 function pauseQuranAudio() {
   savePosition();
-  if (audioEl) audioEl.pause();
   isAudioPaused = true;
+  if (audioEl) audioEl.pause();
   stopHighlightLoop();
+  syncMedia();
 }
 
 function resumeQuranAudio(rerender) {
   if (!audioEl) return;
   isAudioPaused = false;
   audioEl.playbackRate = playbackRate;
+  syncMedia();
   audioEl.play().then(() => {
     rerender();
     startHighlightLoop(rerender);
@@ -852,6 +1004,7 @@ function resumeQuranAudio(rerender) {
 
 function startHighlightLoop(rerender) {
   stopHighlightLoop();
+  if (playingLang !== 'ar') return; // word timings exist only for the Arabic recitation
 
   const tick = () => {
     if (!audioEl || audioEl.paused || isAudioPaused) return;
@@ -930,7 +1083,7 @@ function findWordProgressInSegments(ts, ms) {
 }
 
 function estimateWordProgressByDuration(ayahNum, ratio) {
-  const card = document.getElementById(`ayah-${ayahNum}`);
+  const card = ayahCard(ayahNum);
   if (!card) return { wordIdx: 1, fillPct: 100 };
   const words = card.querySelectorAll('.q-word');
   if (!words.length) return { wordIdx: 1, fillPct: 100 };
@@ -951,6 +1104,9 @@ function estimateWordProgressByDuration(ayahNum, ratio) {
 
 let lastPaintKey = '';
 
+const ayahCard = (ayahNum) =>
+  document.querySelector(`.quran-reader[data-surah="${playingSurahNum}"] #ayah-${ayahNum}`);
+
 function updateActiveAyahCardInDom(ayahNum) {
   lastPaintKey = '';
   document.querySelectorAll('.ayah-card.is-playing').forEach((el) => {
@@ -960,14 +1116,14 @@ function updateActiveAyahCardInDom(ayahNum) {
       w.style.removeProperty('--word-fill');
     });
   });
-  const card = document.getElementById(`ayah-${ayahNum}`);
+  const card = ayahCard(ayahNum);
   if (card) {
     card.classList.add('is-playing');
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   const titleEl = document.getElementById('player-bar-title');
   const meta = SURAHS_META.find((s) => s.number === playingSurahNum);
-  if (titleEl && meta) {
+  if (titleEl && meta && card) {
     titleEl.textContent = `${meta.english} • Ayah ${ayahNum}`;
   }
 }
@@ -978,7 +1134,7 @@ function applyWordHighlightToDom(ayahNum, wordIdx, fillPct = 100) {
   if (paintKey === lastPaintKey) return;
   lastPaintKey = paintKey;
 
-  const card = document.getElementById(`ayah-${ayahNum}`);
+  const card = ayahCard(ayahNum);
   if (!card) return;
 
   const arWords = card.querySelectorAll('.q-word');
@@ -1044,6 +1200,7 @@ export function stopQuranAudio() {
   savePosition();
   positionLive = false;
   playToken += 1;
+  hideMedia();
   stopHighlightLoop();
   lastPaintKey = '';
   if (audioEl) {

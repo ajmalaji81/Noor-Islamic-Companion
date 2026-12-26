@@ -12,7 +12,8 @@ import { stopRecite } from './recite.js';
 import { renderHomeView, bindHomeEvents, formatClock, escapeHtml } from './views/home.js';
 import { renderPrayersView, bindPrayersEvents } from './views/prayers.js';
 import { renderQiblaView, bindQiblaEvents, cleanupQiblaSensors } from './views/qibla.js';
-import { renderQuranView, bindQuranEvents, stopQuranAudio, showSurahList } from './views/quran.js';
+import { renderQuranView, bindQuranEvents, showSurahList } from './views/quran.js';
+import { loadOnlineQuotes } from './online-quotes.js';
 import { renderSettingsView, bindSettingsEvents } from './views/settings.js';
 import { renderRakatView, bindRakatEvents } from './views/rakat.js';
 import { renderSalahView, bindSalahEvents } from './views/salah.js';
@@ -146,7 +147,11 @@ function loadState() {
         ...(parsed.alarms || {}),
         prayers: { ...base.alarms.prayers, ...(parsed.alarms?.prayers || {}) }
       },
-      quran: { ...base.quran, ...(parsed.quran || {}) },
+      quran: {
+        ...base.quran,
+        ...(parsed.quran || {}),
+        ...(parsed.quran?.translationEdition === 'ta.tamil' ? { translationEdition: 'ta.omar' } : {})
+      },
       tasbih: { ...base.tasbih, ...(parsed.tasbih || {}) },
       favorites: { ...base.favorites, ...(parsed.favorites || {}) }
     };
@@ -183,9 +188,6 @@ function navigate(viewId) {
   if (!NAV_ITEMS.some((n) => n.id === viewId)) return;
   if (state.activeView === 'qibla' && viewId !== 'qibla') {
     cleanupQiblaSensors();
-  }
-  if (state.activeView === 'quran' && viewId !== 'quran') {
-    stopQuranAudio();
   }
   if (viewId === 'quran') showSurahList();
   if (viewId === 'duas') showDuaList();
@@ -235,6 +237,26 @@ function hideAlarmModal() {
   const modal = document.getElementById('alarm-modal');
   if (modal) modal.classList.remove('is-open');
 }
+
+// Android's Back button (see MainActivity): one step back inside the app.
+// false means there is nowhere to go, so the app is only sent to the background.
+window.noorBack = () => {
+  if (document.getElementById('alarm-modal')?.classList.contains('is-open')) {
+    document.getElementById('btn-alarm-dismiss')?.click();
+    return true;
+  }
+  // an open surah or dua goes back to its list
+  const up = document.querySelector('#btn-surah-back, #btn-dua-back');
+  if (up) {
+    up.click();
+    return true;
+  }
+  if (state.activeView !== 'home') {
+    navigate('home');
+    return true;
+  }
+  return false;
+};
 
 function detectGpsLocation() {
   if (!navigator.geolocation) {
@@ -477,7 +499,10 @@ function tickEverySecond() {
     times: snapshot.times,
     location: state.location,
     alarms: state.alarms,
-    onTrigger: (info) => showAlarmModal(info)
+    onTrigger: (info) => {
+      window.dispatchEvent(new Event('noor:other-audio'));
+      showAlarmModal(info);
+    }
   });
 }
 
@@ -542,6 +567,9 @@ function setupPwaInstall() {
 function init() {
   applyTheme();
   setupPwaInstall();
+  loadOnlineQuotes(() => {
+    if (state.activeView === 'home' || state.activeView === 'quotes') renderApp();
+  });
 
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
     updateState((s) => {

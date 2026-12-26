@@ -1,4 +1,6 @@
+import { TAMIL_VERSION } from '../data/tamil-source.js';
 import { escapeHtml } from './home.js';
+import { APP_VERSION } from '../version.js';
 
 const TRANSLATION_EDITIONS = [
   { id: 'en.sahih', name: 'Sahih International' },
@@ -6,6 +8,8 @@ const TRANSLATION_EDITIONS = [
   { id: 'en.yusufali', name: 'Abdullah Yusuf Ali' },
   { id: 'en.pickthall', name: 'Marmaduke Pickthall' }
 ];
+
+const TAMIL_EDITION = 'ta.omar';
 
 const HIGHLIGHT_COLORS = [
   { id: '#0e7a65', name: 'Emerald' },
@@ -18,6 +22,7 @@ const HIGHLIGHT_COLORS = [
 export function renderSettingsView({ state }) {
   const q = state.quran;
   const color = q.highlightColor || '#0e7a65';
+  const isTamil = q.translationEdition === TAMIL_EDITION;
   return `
     <div class="view-stack">
       <div class="section-header-bar"><div><h2>Settings</h2></div></div>
@@ -26,7 +31,16 @@ export function renderSettingsView({ state }) {
         <h3>Quran Settings</h3>
 
         <label class="settings-row">
-          <span>Translation</span>
+          <span>Translation language</span>
+          <select id="quran-language-select" class="input-control compact">
+            <option value="en" ${isTamil ? '' : 'selected'}>English</option>
+            <option value="ta" ${isTamil ? 'selected' : ''}>தமிழ் (Tamil)</option>
+          </select>
+        </label>
+        ${isTamil ? `<p class="muted-text">Tamil translation and audio: Omar Sharif (abridged), from <a href="https://quranenc.com" target="_blank" rel="noopener">QuranEnc.com</a>, version ${TAMIL_VERSION}</p>` : ''}
+
+        <label class="settings-row" ${isTamil ? 'style="display:none"' : ''}>
+          <span>English translator</span>
           <select id="quran-edition-select" class="input-control compact">
             ${TRANSLATION_EDITIONS.map(
               (ed) => `<option value="${ed.id}" ${q.translationEdition === ed.id ? 'selected' : ''}>${escapeHtml(ed.name)}</option>`
@@ -66,6 +80,8 @@ export function renderSettingsView({ state }) {
           بِسْمِ ٱللَّهِ <span style="color:${escapeHtml(color)}">ٱلرَّحْمَٰنِ</span> ٱلرَّحِيمِ
         </p>
       </section>
+
+      <p class="app-version">Noor • Version ${APP_VERSION}</p>
     </div>
   `;
 }
@@ -74,6 +90,17 @@ export function bindSettingsEvents({ root, updateState }) {
   const on = (selector, event, handler) => root.querySelector(selector)?.addEventListener(event, handler);
   const set = (key, value) => updateState((s) => { s.quran[key] = value; });
 
+  on('#quran-language-select', 'change', (e) => {
+    updateState((s) => {
+      if (e.target.value === 'ta') {
+        // remember the English translator for switching back
+        s.quran.englishEdition = s.quran.translationEdition;
+        s.quran.translationEdition = TAMIL_EDITION;
+      } else {
+        s.quran.translationEdition = s.quran.englishEdition || 'en.sahih';
+      }
+    });
+  });
   on('#quran-edition-select', 'change', (e) => set('translationEdition', e.target.value));
   on('#quran-font-slider', 'input', (e) => { root.querySelector('#settings-preview').style.fontSize = `${e.target.value}px`; });
   on('#quran-font-slider', 'change', (e) => set('arabicSize', Number(e.target.value)));

@@ -2035,3 +2035,9 @@ a {
 
 .quran-player-bar { transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s; }
 .quran-player-bar.is-tucked { opacity: 0; transform: translateY(-16px); visibility: hidden; pointer-events: none; }
+
+.app-version { text-align: center; font-size: 0.8rem; color: var(--ink-muted); }
+
+.listen-row { align-items: center; margin-top: 14px; }
+
+.ayah-footnote { margin-top: 6px; font-size: 0.8rem; color: var(--ink-muted); white-space: pre-line; }

@@ -41,7 +41,7 @@ export function renderQuotesView({ state }) {
         <div class="inline-actions">
           <button class="btn btn-soft" id="btn-random-quote">✨ Inspire Me</button>
           <button class="btn btn-soft ${favoritesOnly ? 'is-active' : ''}" id="btn-quotes-favs">
-            ★ Saved (${favSet.size})
+            ★ Saved (${INSPIRATION_QUOTES.filter((q) => favSet.has(q.id)).length})
           </button>
         </div>
       </div>

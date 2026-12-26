@@ -1,3 +1,5 @@
+import { validQuotes, applyQuotes } from '../js/online-quotes.js';
+import { getQuoteOfTheDay } from '../js/views/home.js';
 import { parseVerseNumber, findTimestampAtMs, audioSource } from '../js/quran-store.js';
 import assert from 'node:assert/strict';
 import {
@@ -174,6 +176,27 @@ assert.equal(audioSource('audio/quran/1.mp3', true), 'audio/quran/1.mp3');
 assert.match(audioSource('audio/quran/2.mp3', true), /^https:.*audio\/quran\/2\.mp3$/);
 assert.match(audioSource('/audio/quran/36.mp3', true), /^https:.*\/36\.mp3$/);
 assert.equal(audioSource('audio/quran/2.mp3', false), 'audio/quran/2.mp3');
+
+// Online quotes: only complete entries are used, and a dated one leads that day
+const good = { id: 'online-1', arabic: 'ا', text: 'T', source: 'S', date: '2027-01-01' };
+assert.equal(validQuotes([good, { ...good }, { id: 'x' }, { ...good, id: '"><img' }, { ...good, id: 'q1' }, null]).length, 1);
+assert.deepEqual(validQuotes({}), []);
+const total = INSPIRATION_QUOTES.length;
+applyQuotes([good]);
+applyQuotes([good]);
+assert.equal(INSPIRATION_QUOTES.length, total + 1, 'Reloading does not add twice');
+assert.equal(getQuoteOfTheDay(new Date(2027, 0, 1)).id, 'online-1');
+assert.notEqual(getQuoteOfTheDay(new Date(2027, 0, 2)).date, '2027-01-02');
+applyQuotes([]);
+assert.equal(INSPIRATION_QUOTES.length, total);
+
+// Tamil translation: every verse of every surah, with the source version recorded
+for (let n = 1; n <= 114; n++) {
+  const read = (ed) => JSON.parse(fs.readFileSync(new URL(`../data/quran/${ed}/${n}.json`, import.meta.url), 'utf8')).verses;
+  const tamil = read('ta.omar');
+  assert.equal(tamil.length, read('en.sahih').length, `Tamil surah ${n}`);
+  assert.ok(tamil.every((v) => /[\u0B80-\u0BFF]/.test(v.english)), `Tamil text in surah ${n}`);
+}
 
 // 10. Learn Salah: order of the prayer and the figure's posture
 for (const n of [2, 3, 4]) {

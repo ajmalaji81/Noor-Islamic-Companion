@@ -21,6 +21,15 @@ function getFatimahStage(count) {
   return { phrase: 'Allahu Akbar', arabic: 'اللَّهُ أَكْبَرُ', stageTarget: 34, stepCount: count - 66 };
 }
 
+/** One buzz per tap, two when a set is complete */
+function buzz(completed, onUnsupported) {
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  const ms = completed ? 150 : 60;
+  if (native?.vibrate) native.vibrate({ ms, times: completed ? 2 : 1 }).catch(() => onUnsupported?.());
+  else if (globalThis.navigator?.vibrate) navigator.vibrate(completed ? [ms, 90, ms] : ms);
+  else onUnsupported?.();
+}
+
 export function renderTasbihView({ state }) {
   const t = state.tasbih;
   const allPresets = [...TASBIH_PRESETS, ...(t.customPresets || [])];
@@ -168,9 +177,7 @@ export function bindTasbihEvents({ root, state, updateState, showToast }) {
     if (state.tasbih.sound) {
       alarmEngine.playTasbihClick(completedCycle || (isFatimah && (nextRaw === 33 || nextRaw === 66)));
     }
-    if (state.tasbih.vibrate && typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate(completedCycle ? [30, 40, 30] : 12);
-    }
+    if (state.tasbih.vibrate) buzz(completedCycle);
 
     const todayKey = new Date().toISOString().slice(0, 10);
     reaction = completedCycle ? 'cheer' : 'hop';
@@ -221,6 +228,8 @@ export function bindTasbihEvents({ root, state, updateState, showToast }) {
   });
 
   root.querySelector('#tasbih-vibrate-toggle')?.addEventListener('change', (e) => {
+    // lets you feel that it works
+    if (e.target.checked) buzz(false, () => showToast('This device cannot vibrate'));
     updateState((s) => { s.tasbih.vibrate = e.target.checked; });
   });
 

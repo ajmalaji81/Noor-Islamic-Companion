@@ -2,7 +2,7 @@
 
 const RESUME_KEY = 'noor_quran_resume_v1';
 export const AUDIO_CACHE = 'noor-quran-audio';
-export const EDITIONS = ['en.sahih', 'en.asad', 'en.yusufali', 'en.pickthall'];
+export const EDITIONS = ['en.sahih', 'en.asad', 'en.yusufali', 'en.pickthall', 'ta.omar'];
 
 function readAll() {
   try {

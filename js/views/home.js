@@ -2,15 +2,18 @@ import {
   PRAYER_ORDER,
   formatCountdown,
   getHijriDate,
-  getGregorianDate,
-  getQiblaInfo
+  getGregorianDate
 } from '../prayer-calc.js';
 import { INSPIRATION_QUOTES } from '../data/quotes.js';
-import { SURAHS_META } from '../data/surahs-meta.js';
 import { reciteButton, bindReciteButtons } from '../recite.js';
 import { characterSvg, COMPANIONS, normalizeCompanion, scenePeriod } from '../characters.js';
 
 export function getQuoteOfTheDay(date = new Date()) {
+  // a quote dated for today (added online) wins over the daily rotation
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const dated = INSPIRATION_QUOTES.find((q) => q.date === today);
+  if (dated) return dated;
   const dayIndex = Math.floor(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000
   );
@@ -19,14 +22,11 @@ export function getQuoteOfTheDay(date = new Date()) {
 
 export function renderHomeView({ state, times, progress, zoned, navigate, updateState }) {
   const quote = getQuoteOfTheDay();
-  const qibla = getQiblaInfo(state.location.lat, state.location.lng);
-  const lastSurahMeta = SURAHS_META.find((s) => s.number === state.quran.lastSurah) || SURAHS_META[0];
   const hijri = getHijriDate(new Date(), state.location.timeZone);
   const gregorian = getGregorianDate(new Date(), state.location.timeZone);
   const use12 = state.prayerSettings.timeFormat !== '24';
 
   const nextPrayer = progress.next;
-  const activeAlarmsCount = Object.entries(state.alarms.prayers).filter(([, v]) => v).length;
 
   return `
     <div class="view-stack">
@@ -93,7 +93,7 @@ export function renderHomeView({ state, times, progress, zoned, navigate, update
         </div>
       </section>
 
-      <div class="dashboard-grid">
+      <div class="view-stack">
         <section class="card quote-spotlight">
           <div class="card-header">
             <div>
@@ -111,56 +111,6 @@ export function renderHomeView({ state, times, progress, zoned, navigate, update
           </div>
         </section>
 
-        <section class="card quick-grid-card">
-          <div class="card-header">
-            <div>
-              <span class="eyebrow">Shortcuts</span>
-              <h3>Essential Companion</h3>
-            </div>
-          </div>
-          <div class="quick-tiles">
-            <button class="quick-tile" data-nav="quran">
-              <span class="qt-icon">📖</span>
-              <strong>Quran</strong>
-              <small>Surah ${lastSurahMeta.english} • Arabic & English</small>
-            </button>
-            <button class="quick-tile" data-nav="qibla">
-              <span class="qt-icon">🧭</span>
-              <strong>Qibla</strong>
-              <small>${qibla.bearing}° ${qibla.cardinal} • ${qibla.distanceKm.toLocaleString()} km</small>
-            </button>
-            <button class="quick-tile" data-nav="prayers">
-              <span class="qt-icon">⏰</span>
-              <strong>Prayer Alarms</strong>
-              <small>${state.alarms.masterEnabled ? `${activeAlarmsCount} active for ${state.location.name}` : 'Paused'}</small>
-            </button>
-            <button class="quick-tile" data-nav="tasbih">
-              <span class="qt-icon">📿</span>
-              <strong>Tasbih</strong>
-              <small>Today: ${state.tasbih.todayCount} dhikr</small>
-            </button>
-            <button class="quick-tile" data-nav="rakat">
-              <span class="qt-icon">🕌</span>
-              <strong>Rakat Guide</strong>
-              <small>Daily & Special Prayers</small>
-            </button>
-            <button class="quick-tile" data-nav="mosques">
-              <span class="qt-icon">📍</span>
-              <strong>Mosques Nearby</strong>
-              <small>Find masjids around you</small>
-            </button>
-            <button class="quick-tile" data-nav="duas">
-              <span class="qt-icon">🤲</span>
-              <strong>Duas</strong>
-              <small>Authentic daily adhkar</small>
-            </button>
-            <button class="quick-tile" data-nav="quotes">
-              <span class="qt-icon">✨</span>
-              <strong>Daily Quotes</strong>
-              <small>Quran & Hadith wisdom</small>
-            </button>
-          </div>
-        </section>
       </div>
     </div>
   `;
