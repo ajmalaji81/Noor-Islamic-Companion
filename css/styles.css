@@ -2101,3 +2101,11 @@ html[lang="ta"] .prayer-row-controls .switch-label span { display: none; }
   .rakat-card .card-header { flex-wrap: wrap; }
   .rakat-card .source-pill { white-space: normal; }
 }
+/* Settings headings sit together as one list */
+.settings-fold + .settings-fold { margin-top: -22px; } /* cancels the screen's gap */
+.settings-fold > summary.card { padding: 14px 18px; border-radius: 0; box-shadow: none; }
+.settings-fold + .settings-fold > summary.card { border-top: 0; }
+.section-header-bar + .settings-fold > summary.card { border-radius: var(--radius) var(--radius) 0 0; }
+.settings-fold:not(:has(+ .settings-fold)) > summary.card { border-radius: 0 0 var(--radius) var(--radius); }
+.settings-fold[open] > summary.card { margin-bottom: 0; }
+.settings-fold[open] > :not(summary) { margin-block: 8px; }
