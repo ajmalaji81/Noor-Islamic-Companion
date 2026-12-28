@@ -1,3 +1,6 @@
+import { tamilTranslit } from '../js/translit-ta.js';
+import { buildWidgetData, buildAlarms } from '../js/widgets.js';
+import { applyTasbihTap } from '../js/views/tasbih.js';
 import { validQuotes, applyQuotes } from '../js/online-quotes.js';
 import { getQuoteOfTheDay } from '../js/views/home.js';
 import { parseVerseNumber, findTimestampAtMs, audioSource } from '../js/quran-store.js';
@@ -196,6 +199,58 @@ for (let n = 1; n <= 114; n++) {
   const tamil = read('ta.omar');
   assert.equal(tamil.length, read('en.sahih').length, `Tamil surah ${n}`);
   assert.ok(tamil.every((v) => /[\u0B80-\u0BFF]/.test(v.english)), `Tamil text in surah ${n}`);
+}
+
+// Home screen widgets: a month of data, prayers in order, and taps counted like in the app
+{
+  const state = {
+    location: { lat: 25.3463, lng: 55.4209, timeZone: 'Asia/Dubai', name: 'Sharjah' },
+    prayerSettings: { method: 'MWL', asrMethod: 'Standard', highLatRule: 'AngleBased', offsets: {} },
+    tasbih: { activePresetId: 'subhanallah', count: 31, target: 33, cycles: 0, todayCount: 0, totalCount: 0, todayDate: '', customPresets: [] }
+  };
+  const data = buildWidgetData(state, new Date('2026-12-28T06:00:00Z'));
+  assert.equal(data.days.length, 30);
+  assert.equal(data.prayers.length, 150);
+  assert.ok(data.prayers.every((p, i) => !i || p.at > data.prayers[i - 1].at), 'prayers in time order');
+  assert.equal(data.prayers[0].day, '2026-12-28');
+  // Fajr in Sharjah on 28 December is a little before 06:00 local, so about 01:40 UTC
+  const fajr = new Date(data.prayers[0].at);
+  assert.ok(fajr.getUTCHours() === 1, 'prayer time converted from local to UTC');
+  assert.ok(data.days.every((d) => d.text && d.source && d.hijri));
+  assert.equal(data.qibla.cardinal, 'WSW');
+  state.alarms = { masterEnabled: true, preReminderMinutes: 10, soundPreset: 'azaan-short', prayers: { fajr: true, sunrise: false, dhuhr: true, asr: false, maghrib: false, isha: false } };
+  const alarms = buildAlarms(state, new Date('2026-12-28T06:00:00Z'), 2);
+  assert.ok(alarms.every((a, i) => a.at > Date.parse('2026-12-28T06:00:00Z') && (!i || a.at >= alarms[i - 1].at)));
+  assert.equal(alarms.filter((a) => a.key === 'fajr').length, 2, 'today\'s Fajr has passed: tomorrow, plus its reminder');
+  assert.equal(alarms.filter((a) => a.key === 'dhuhr').length, 4);
+  assert.equal(alarms.filter((a) => a.sound === 'soft-bell').length, 3);
+  assert.equal(alarms[1].at - alarms[0].at, 10 * 60000);
+  assert.deepEqual(buildAlarms({ ...state, alarms: { ...state.alarms, masterEnabled: false } }), []);
+  assert.equal(applyTasbihTap(state.tasbih), false);
+  assert.equal(applyTasbihTap(state.tasbih), true);
+  assert.deepEqual([state.tasbih.count, state.tasbih.cycles, state.tasbih.todayCount], [0, 1, 2]);
+}
+
+// Hijri date: named by the app, whatever month name or era the device uses
+{
+  const day = new Date('2026-12-28T08:00:00Z');
+  assert.equal(getHijriDate(day, 'Asia/Dubai'), 'Rajab 19, 1448 AH');
+  const Real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = function () {
+    return { formatToParts: () => [{ type: 'month', value: '7' }, { type: 'day', value: '19' }, { type: 'year', value: '1448' }, { type: 'era', value: 'BC' }] };
+  };
+  try {
+    assert.equal(getHijriDate(day, 'Asia/Dubai'), 'Rajab 19, 1448 AH');
+  } finally {
+    Intl.DateTimeFormat = Real;
+  }
+}
+
+// Transliteration in Tamil letters, from the vowel marks
+{
+  assert.equal(tamilTranslit('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'), 'பிஸ்மில்லாஹிர்ரஹ்மானிர்ரஹீம்');
+  assert.equal(tamilTranslit('ٱللَّهُ ٱلصَّمَدُ'), 'அல்லாஹுஸ்ஸமத்');
+  assert.equal(tamilTranslit('بِاسْمِكَ اللَّهُمَّ'), 'பிஸ்மிகல்லாஹும்ம்');
 }
 
 // 10. Learn Salah: order of the prayer and the figure's posture

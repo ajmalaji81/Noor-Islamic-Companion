@@ -1,6 +1,8 @@
+import { translitFor } from '../translit.js';
 import { DAILY_RAKATS, SPECIAL_RAKATS, PRAYER_POSTURE_STEPS } from '../data/rakat.js';
 import { escapeHtml } from './home.js';
 import { postureFigures } from '../characters.js';
+import { renderSalahView, bindSalahEvents } from './salah.js';
 
 let activeTab = 'daily';
 let simulatorPrayer = 'Fajr (2 Fard)';
@@ -42,12 +44,13 @@ export function renderRakatView({ state }) {
       <div class="section-header-bar">
         <div>
           <span class="eyebrow">Salah Structure & Step-by-Step Guide</span>
-          <h2>Rakat Guide</h2>
+          <h2>Rakat &amp; Salah</h2>
         </div>
         <div class="chip-row">
           <button class="filter-pill ${activeTab === 'daily' ? 'is-active' : ''}" data-rakat-tab="daily">5 Daily Prayers</button>
           <button class="filter-pill ${activeTab === 'special' ? 'is-active' : ''}" data-rakat-tab="special">Special Prayers</button>
-          <button class="filter-pill ${activeTab === 'walkthrough' ? 'is-active' : ''}" data-rakat-tab="walkthrough">Step-by-Step Walkthrough</button>
+          <button class="filter-pill ${activeTab === 'walkthrough' ? 'is-active' : ''}" data-rakat-tab="walkthrough">Step by Step: Cartoon</button>
+          <button class="filter-pill ${activeTab === 'virtual' ? 'is-active' : ''}" data-rakat-tab="virtual">Step by Step: Virtual</button>
         </div>
       </div>
 
@@ -94,6 +97,8 @@ export function renderRakatView({ state }) {
                 </article>`
               ).join('')}
             </div>`
+          : activeTab === 'virtual'
+          ? renderSalahView({ state })
           : `<section class="card walkthrough-card">
               <div class="walkthrough-top">
                 <label class="inline-control">
@@ -117,7 +122,7 @@ export function renderRakatView({ state }) {
                 ${postureFigures(state.companion, step.step)}
                 <h3>${escapeHtml(step.posture)} <span class="arabic-inline">${escapeHtml(step.arabicTitle)}</span></h3>
                 <p class="ayah-arabic" dir="rtl" style="font-size:28px">${escapeHtml(step.arabic)}</p>
-                <p class="ayah-translit">${escapeHtml(step.transliteration)}</p>
+                <p class="ayah-translit">${escapeHtml(translitFor(state, 'prayer', step.arabic, step.transliteration))}</p>
                 <p class="ayah-english">“${escapeHtml(step.english)}”</p>
                 <p class="walkthrough-note">${escapeHtml(step.instruction)}</p>
               </div>
@@ -135,7 +140,9 @@ export function renderRakatView({ state }) {
   `;
 }
 
-export function bindRakatEvents({ root, rerender }) {
+export function bindRakatEvents(ctx) {
+  const { root, rerender } = ctx;
+  if (activeTab === 'virtual') bindSalahEvents(ctx);
   root.querySelectorAll('[data-rakat-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeTab = btn.dataset.rakatTab;

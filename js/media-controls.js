@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // The phone's media notification: a native plugin in the Android app, Media Session in browsers
 
 let handler = () => {};
@@ -30,12 +31,12 @@ export function showMedia({ title, subtitle, playing }) {
   if (key === lastKey) return;
   lastKey = key;
   if (native()) {
-    native().update({ title, subtitle, playing }).catch(() => {});
+    native().update({ title: tr(title), subtitle: tr(subtitle), playing }).catch(() => {});
     return;
   }
   const session = globalThis.navigator?.mediaSession;
   if (!session || !globalThis.MediaMetadata) return;
-  session.metadata = new MediaMetadata({ title, artist: subtitle, artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+  session.metadata = new MediaMetadata({ title: tr(title), artist: tr(subtitle), artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }] });
   session.playbackState = playing ? 'playing' : 'paused';
 }
 

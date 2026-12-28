@@ -1,13 +1,13 @@
 import { bearingDegrees, haversineKm } from '../prayer-calc.js';
 import { escapeHtml } from './home.js';
 
-const MAX_RADIUS_METERS = 5000;
-const CACHE_KEY = 'noor_mosques_v1';
+const MAX_RADIUS_METERS = 10000;
+const CACHE_KEY = 'noor_mosques_v2'; // v2 holds 10 km
 const CACHE_FRESH_MS = 24 * 60 * 60 * 1000;
 const BACKUP_DELAY_MS = 2500;
 const REQUEST_TIMEOUT_MS = 12000;
 
-let radiusMeters = MAX_RADIUS_METERS; // filters the results; 5 km is always what gets fetched
+let radiusMeters = 5000; // filters the results; 10 km is always what gets fetched
 let mosquesList = [];
 let selectedMosqueId = null;
 let lastFetchKey = '';
@@ -111,6 +111,29 @@ export function parseMosques(elements, location) {
     .sort((a, b) => a.distKm - b.distKm);
 }
 
+// A straight line can be half the drive, so the listed mosques are measured along the roads
+// (the OpenStreetMap routing server). Without it the straight line is shown and labelled.
+export async function addRoadDistances(list, location) {
+  const near = list.slice(0, 90); // the server takes up to 100 points
+  if (!near.length) return false;
+  const points = [location, ...near].map((p) => `${p.lng},${p.lat}`).join(';');
+  try {
+    const res = await fetch(`https://routing.openstreetmap.de/routed-car/table/v1/driving/${points}?sources=0&annotations=distance`,
+      { signal: AbortSignal.timeout(8000) });
+    const meters = (await res.json()).distances[0];
+    near.forEach((m, i) => {
+      if (meters[i + 1] != null) m.roadKm = meters[i + 1] / 1000;
+    });
+    list.sort((a, b) => (a.roadKm ?? Infinity) - (b.roadKm ?? Infinity) || a.distKm - b.distKm);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const distanceOf = (m) => m.roadKm ?? m.distKm;
+const kmText = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`);
+
 // Last result is kept so the list appears at once, and still works offline
 function readCache(location) {
   try {
@@ -146,16 +169,22 @@ export async function searchNearbyMosques(location, rerender, force = false) {
   showResults(cached?.elements || [], location);
   isSearching = force || !cached || Date.now() - cached.at > CACHE_FRESH_MS;
   rerender();
+  const measure = () => {
+    const list = mosquesList;
+    addRoadDistances(list, location).then((done) => done && list === mosquesList && lastFetchKey === key && rerender());
+  };
+  if (!isSearching) measure();
   if (!isSearching) return;
 
   const around = `(around:${MAX_RADIUS_METERS},${location.lat},${location.lng})`;
-  const query = `[out:json][timeout:10];(nwr["amenity"="place_of_worship"]["religion"="muslim"]${around};nwr["building"="mosque"]${around};);out center tags;`;
+  const query = `[out:json][timeout:20];(nwr["amenity"="place_of_worship"]["religion"="muslim"]${around};nwr["building"="mosque"]${around};);out center tags;`;
 
   try {
     const elements = await fetchOverpass(query);
     if (lastFetchKey !== key) return; // the place changed while waiting
     showResults(elements, location);
     writeCache(location, elements);
+    measure();
   } catch {
     if (lastFetchKey !== key) return;
     fetchError = 'Could not reach the OpenStreetMap servers (offline or busy). You can still open mosques and directions in Google.';
@@ -165,13 +194,34 @@ export async function searchNearbyMosques(location, rerender, force = false) {
   rerender();
 }
 
+// Where the phone really is. Directions in Google Maps start there, so distances must too.
+let here = null;
+let locating = false;
+let askedHere = false;
+const placeFor = (state) => here || state.location;
+
+function findHere(rerender, force = false) {
+  if (!navigator.geolocation || locating || (askedHere && !force)) return;
+  askedHere = true;
+  locating = true;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      locating = false;
+      here = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: 'your location' };
+      if (document.getElementById('btn-mosques-gps')) rerender();
+    },
+    () => { locating = false; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+  );
+}
+
 export function renderMosquesView({ state }) {
-  const { lat, lng, name } = state.location;
+  const { lat, lng, name } = placeFor(state);
   const gmapsNearbyUrl = `https://www.google.com/maps/search/mosque/@${lat},${lng},14z`;
   const googleNearbySearchUrl = `https://www.google.com/search?q=${encodeURIComponent(`mosques near ${name}`)}`;
   const osmNearbyUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=14/${lat}/${lng}`;
 
-  const shown = mosquesList.filter((m) => m.distKm <= radiusMeters / 1000);
+  const shown = mosquesList.filter((m) => distanceOf(m) <= radiusMeters / 1000);
 
   return `
     <div class="view-stack">
@@ -186,6 +236,8 @@ export function renderMosquesView({ state }) {
         </div>
       </div>
 
+      ${here ? '' : `<div class="notice-banner"><span>Distances are measured from the centre of ${escapeHtml(state.location.name)}, not from where you are. Allow location and tap Use My GPS.</span></div>`}
+
       <div class="card filter-toolbar">
         <div class="mosque-toolbar-row">
           <div>
@@ -193,7 +245,7 @@ export function renderMosquesView({ state }) {
             <span class="muted-text"> (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)</span>
           </div>
           <div class="chip-row">
-            ${[1000, 3000, 5000]
+            ${[1000, 3000, 5000, 10000]
               .map(
                 (r) => `
                 <button class="filter-pill ${radiusMeters === r ? 'is-active' : ''}" data-radius="${r}">
@@ -240,12 +292,9 @@ export function renderMosquesView({ state }) {
                   ${shown
                     .slice(0, 30)
                     .map((m, idx) => {
-                      const distText =
-                        m.distKm < 1
-                          ? `${Math.round(m.distKm * 1000)} m`
-                          : `${m.distKm.toFixed(2)} km`;
+                      const distText = m.roadKm != null ? `${kmText(m.roadKm)} by road` : `${kmText(m.distKm)} straight line`;
                       const isExpanded = selectedMosqueId === m.id;
-                      const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${m.lat},${m.lng}`;
+                      const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${m.lat},${m.lng}&travelmode=driving`;
                       const googleMapsPlaceUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.name} ${m.lat.toFixed(5)},${m.lng.toFixed(5)}`)}`;
                       const googleWebUrl = `https://www.google.com/search?q=${encodeURIComponent(`${m.name} ${m.city || ''}`)}`;
 
@@ -324,15 +373,17 @@ export function renderMosquesView({ state }) {
 export function bindMosquesEvents({ root, state, rerender, detectGpsLocation }) {
   root.querySelector('#btn-mosques-gps')?.addEventListener('click', () => {
     lastFetchKey = '';
+    findHere(rerender, true);
     detectGpsLocation();
   });
 
   root.querySelector('#btn-mosques-refresh')?.addEventListener('click', () => {
-    searchNearbyMosques(state.location, rerender, true);
+    findHere(rerender, true);
+    searchNearbyMosques(placeFor(state), rerender, true);
   });
 
   root.querySelector('#btn-mosques-retry')?.addEventListener('click', () => {
-    searchNearbyMosques(state.location, rerender, true);
+    searchNearbyMosques(placeFor(state), rerender, true);
   });
 
   root.querySelectorAll('[data-radius]').forEach((btn) => {
@@ -357,7 +408,8 @@ export function bindMosquesEvents({ root, state, rerender, detectGpsLocation }) 
     });
   });
 
-  searchNearbyMosques(state.location, rerender);
+  findHere(rerender);
+  searchNearbyMosques(placeFor(state), rerender);
 }
 
 function renderRadarSvg(mosques, maxMeters) {
@@ -367,9 +419,9 @@ function renderRadarSvg(mosques, maxMeters) {
   const maxR = 112;
 
   const dots = mosques
-    .slice(0, 25)
+    .slice(0, 90)
     .map((m, idx) => {
-      const ratio = Math.min(1, m.distKm / maxKm);
+      const ratio = Math.min(1, distanceOf(m) / maxKm);
       const r = Math.max(12, ratio * maxR);
       const rad = ((m.bearing - 90) * Math.PI) / 180;
       const x = cx + r * Math.cos(rad);
@@ -377,7 +429,7 @@ function renderRadarSvg(mosques, maxMeters) {
       return `
         <g>
           <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="#d8ac54" stroke="#0b1613" stroke-width="1.5">
-            <title>${escapeHtml(m.name)} (${m.distKm.toFixed(2)} km)</title>
+            <title>${escapeHtml(m.name)} (${kmText(distanceOf(m))})</title>
           </circle>
           ${idx < 5 ? `<text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="radar-label">${idx + 1}</text>` : ''}
         </g>`;

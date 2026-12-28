@@ -30,6 +30,39 @@ function buzz(completed, onUnsupported) {
   else onUnsupported?.();
 }
 
+/** One tap, from the app's circle or the home screen widget. Returns true when it completes a set. */
+export function applyTasbihTap(t, todayKey = new Date().toISOString().slice(0, 10)) {
+  const target = t.activePresetId === 'fatimah' ? 100 : t.target;
+  const next = t.count + 1;
+  const completed = target > 0 && next >= target;
+  if (t.todayDate !== todayKey) {
+    t.todayDate = todayKey;
+    t.todayCount = 0;
+  }
+  t.todayCount += 1;
+  t.totalCount += 1;
+  if (completed) {
+    t.cycles += 1;
+    t.count = 0;
+  } else {
+    t.count = next;
+  }
+  return completed;
+}
+
+/** What the widget needs to go on counting by itself */
+export function tasbihSummary(t) {
+  const preset = [...TASBIH_PRESETS, ...(t.customPresets || [])].find((p) => p.id === t.activePresetId) || TASBIH_PRESETS[0];
+  const fatimah = preset.id === 'fatimah';
+  return {
+    fatimah,
+    label: fatimah ? 'Tasbih Fatimah' : preset.label,
+    arabic: fatimah ? '' : preset.arabic,
+    count: t.count,
+    target: fatimah ? 100 : t.target
+  };
+}
+
 export function renderTasbihView({ state }) {
   const t = state.tasbih;
   const allPresets = [...TASBIH_PRESETS, ...(t.customPresets || [])];
@@ -179,22 +212,8 @@ export function bindTasbihEvents({ root, state, updateState, showToast }) {
     }
     if (state.tasbih.vibrate) buzz(completedCycle);
 
-    const todayKey = new Date().toISOString().slice(0, 10);
     reaction = completedCycle ? 'cheer' : 'hop';
-    updateState((s) => {
-      if (s.tasbih.todayDate !== todayKey) {
-        s.tasbih.todayDate = todayKey;
-        s.tasbih.todayCount = 0;
-      }
-      s.tasbih.todayCount += 1;
-      s.tasbih.totalCount += 1;
-      if (completedCycle) {
-        s.tasbih.cycles += 1;
-        s.tasbih.count = 0;
-      } else {
-        s.tasbih.count = nextRaw;
-      }
-    });
+    updateState((s) => { applyTasbihTap(s.tasbih); });
 
     if (completedCycle) {
       showToast('MashaAllah! Completed dhikr set.');

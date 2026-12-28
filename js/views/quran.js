@@ -1,8 +1,11 @@
+import { translitFor } from '../translit.js';
+import { t as tr } from '../i18n.js';
 import { SURAHS_META, OFFLINE_STARTER_SURAHS } from '../data/surahs-meta.js';
 import { escapeHtml } from './home.js';
 import {
   getResume, saveResume, clearResume, parseVerseNumber, findTimestampAtMs,
-  isInApp, audioSource, downloadedSurahs, readDownload, downloadSurah
+  isInApp, audioSource, downloadedSurahs, readDownload, downloadSurah,
+  tamilAudioUrl, downloadedTamil, downloadTamilAudio
 } from '../quran-store.js';
 import { onMediaAction, showMedia, hideMedia } from '../media-controls.js';
 
@@ -12,7 +15,7 @@ const READER_NAMES = { ar: 'Mishary Alafasy', en: 'English • Ibrahim Walk', ta
 // Recorded translations, one file per verse
 const TRANSLATION_AUDIO = {
   en: { name: 'English', url: (surah, ayah, globalNum) => `https://cdn.islamic.network/quran/audio/192/en.walk/${globalNum}.mp3` },
-  ta: { name: 'Tamil', url: (surah, ayah) => `https://d.quranenc.com/data/audio/tamil_omar_brief/${String(surah).padStart(3, '0')}${String(ayah).padStart(3, '0')}.mp3` }
+  ta: { name: 'Tamil', url: tamilAudioUrl }
 };
 
 let currentSurahData = null;
@@ -34,6 +37,8 @@ let readerOpen = false;
 let listScrollY = 0;
 let downloaded = null; // Set of surah numbers saved for offline use
 let download = null; // { num, pct } while one is in progress
+let tamilSaved = null; // Set of surah numbers whose Tamil audio is saved
+let tamilDownload = null; // { num, pct } while one is in progress
 let ui = null; // the latest app callbacks, for the notification buttons
 let playingLang = 'ar'; // language of the current playback
 let playToken = 0; // cancels a playback that is still loading
@@ -251,6 +256,27 @@ export function showSurahList() {
   showBookmarksOnly = false;
 }
 
+/** Shows the surah that is playing, at the verse being recited (used by the notification) */
+export function openPlayingSurah() {
+  const surah = playingSurahNum;
+  if (!surah || !ui) return;
+  readerOpen = true;
+  showBookmarksOnly = false;
+  ui.updateState((s) => { s.quran.lastSurah = surah; });
+  // the verses may still be loading
+  let tries = 20;
+  const scroll = () => {
+    const card = ayahCard(playingAyahNum);
+    if (card) showVerse(card);
+    else if (--tries > 0 && playingSurahNum === surah) setTimeout(scroll, 150);
+  };
+  setTimeout(scroll, 50);
+}
+
+export function pauseQuranForAlarm() {
+  if (playingSurahNum && positionLive && !isAudioPaused) handleMediaAction('pause');
+}
+
 const isSaved = (n) => isInApp(n) || Boolean(downloaded?.has(n));
 
 function downloadButton(n, name) {
@@ -259,6 +285,14 @@ function downloadButton(n, name) {
     return `<span class="dl-btn dl-ring" data-dl="${n}" style="--pct:${download.pct}" role="progressbar" aria-label="Downloading ${name}" aria-valuenow="${download.pct}"><span>${download.pct}%</span></span>`;
   }
   return `<button class="dl-btn" data-download="${n}" title="Download for offline" aria-label="Download ${name} for offline">⬇</button>`;
+}
+
+function tamilDownloadButton(n) {
+  if (tamilSaved?.has(n)) return '<span class="source-pill" id="tamil-saved">✓ Tamil audio saved offline</span>';
+  if (tamilDownload?.num === n) {
+    return `<button class="btn btn-soft btn-sm" id="btn-download-tamil" disabled>Downloading Tamil audio… ${tamilDownload.pct}%</button>`;
+  }
+  return '<button class="btn btn-soft btn-sm" id="btn-download-tamil">⬇ Download Tamil audio</button>';
 }
 
 export function renderQuranView({ state }) {
@@ -272,6 +306,7 @@ function renderSurahList(state) {
       !q ||
       s.english.toLowerCase().includes(q) ||
       s.meaning.toLowerCase().includes(q) ||
+      tr(s.english).includes(q) || tr(s.meaning).includes(q) ||
       s.arabic.includes(surahSearchQuery) ||
       String(s.number) === q
   );
@@ -342,6 +377,7 @@ function renderReader(state) {
           ${Object.entries(LISTEN_LANGUAGES)
             .map(([id, name]) => `<button class="filter-pill ${listenLanguage(state) === id ? 'is-active' : ''}" data-listen="${id}">${name}</button>`)
             .join('')}
+          ${listenLanguage(state) === 'ta' ? tamilDownloadButton(activeMeta.number) : ''}
         </div>
 
         <form class="ayah-jump" id="ayah-jump-form">
@@ -358,6 +394,10 @@ function renderReader(state) {
               <small id="player-bar-word" class="player-word-preview">${READER_NAMES[listenLanguage(state)]}</small>
             </div>
           </div>
+          <form class="player-jump" id="player-jump-form">
+            <input type="text" inputmode="numeric" id="player-jump" class="input-control compact" placeholder="Verse 1–${activeMeta.ayahs}" aria-label="Play from verse" autocomplete="off" />
+            <button class="btn btn-soft btn-sm" type="submit">Go</button>
+          </form>
           <div class="player-bar-controls">
             <button class="btn btn-soft btn-sm" id="btn-player-prev" title="Previous Ayah">⏮</button>
             <button class="btn btn-primary btn-sm" id="btn-player-toggle">${isAudioPaused ? '▶ Resume' : '⏸ Pause'}</button>
@@ -395,10 +435,10 @@ function renderReader(state) {
                           </div>
                         </div>
                         <p class="ayah-arabic" dir="rtl" style="font-size:${state.quran.arabicSize}px">
-                          ${renderArabicWordsHtml(v.arabic, v.numberInSurah, isPlaying ? activeWordIndex : 0)}
+                          ${renderArabicWordsHtml(v.arabic, v.numberInSurah, isPlaying && state.quran.colorArabic !== false ? activeWordIndex : 0)}
                           <span class="ayah-end-mark">﴿${toArabicIndic(v.numberInSurah)}﴾</span>
                         </p>
-                        ${state.quran.showTransliteration && v.transliteration ? `<p class="ayah-translit">${renderSubWordsHtml(v.transliteration, 'tr')}</p>` : ''}
+                        ${state.quran.showTransliteration && v.transliteration ? `<p class="ayah-translit">${renderSubWordsHtml(translitFor(state, 'quran', v.arabic, v.transliteration), 'tr')}</p>` : ''}
                         <p class="ayah-english" lang="${state.quran.translationEdition === 'ta.omar' ? 'ta' : 'en'}">${renderSubWordsHtml(v.english, 'en')}</p>${v.footnotes ? `
                         <p class="ayah-footnote">${escapeHtml(v.footnotes)}</p>` : ''}
                       </article>`;
@@ -442,13 +482,22 @@ function renderSubWordsHtml(text, kind) {
 
 export function bindQuranEvents({ root, state, updateState, rerender: appRerender, showToast }) {
   // playback goes on in other tabs; only redraw while the Quran screen is showing
-  const rerender = () => { if (document.querySelector('.quran-reader, #surah-search-input')) appRerender(); };
+  const rerender = () => {
+    if (document.activeElement?.id === 'player-jump') return;
+    if (document.querySelector('.quran-reader, #surah-search-input')) appRerender();
+  };
   ui = { state, updateState, rerender, showToast };
   onMediaAction(handleMediaAction);
   if (downloaded === null) {
     downloaded = new Set(); // prevents loading twice
     downloadedSurahs().then((set) => { downloaded = set; rerender(); }).catch(() => {});
   }
+  if (tamilSaved === null) {
+    tamilSaved = new Set();
+    downloadedTamil().then((set) => { tamilSaved = set; rerender(); }).catch(() => {});
+  }
+  root.querySelector('#btn-download-tamil')?.addEventListener('click', () => startTamilDownload(state.quran.lastSurah, rerender, showToast));
+
   root.querySelectorAll('[data-download]').forEach((btn) => {
     btn.addEventListener('click', () => startDownload(Number(btn.dataset.download), rerender, showToast));
   });
@@ -473,10 +522,11 @@ export function bindQuranEvents({ root, state, updateState, rerender: appRerende
     startPlayback(state.quran.lastSurah, first.numberInSurah, first.globalNumber, 0, rerender, showToast);
   });
 
-  root.querySelector('#ayah-jump-form')?.addEventListener('submit', (e) => {
+  const playFromVerse = (e) => {
     e.preventDefault();
+    const input = e.target.querySelector('input');
     const verses = currentSurahData?.verses || [];
-    const num = parseVerseNumber(root.querySelector('#ayah-jump').value, verses.length);
+    const num = parseVerseNumber(input.value, verses.length);
     const v = verses.find((item) => item.numberInSurah === num);
     if (!v) {
       showToast(`Type a verse number from 1 to ${verses.length}`);
@@ -484,8 +534,12 @@ export function bindQuranEvents({ root, state, updateState, rerender: appRerende
     }
     showBookmarksOnly = false;
     playContinuous = true;
+    input.value = '';
+    input.blur();
     startPlayback(state.quran.lastSurah, num, v.globalNumber, 0, rerender, showToast);
-  });
+  };
+  root.querySelector('#ayah-jump-form')?.addEventListener('submit', playFromVerse);
+  root.querySelector('#player-jump-form')?.addEventListener('submit', playFromVerse);
 
   const searchInput = root.querySelector('#surah-search-input');
   searchInput?.addEventListener('input', (e) => {
@@ -667,8 +721,8 @@ function schedulePlayerTuck() {
   tuckTimer = setTimeout(() => {
     const bar = document.getElementById('quran-player-bar');
     if (!bar?.classList.contains('is-visible')) return;
-    // not while the speed list is being used
-    if (bar.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return schedulePlayerTuck();
+    // not while the speed list or the verse box is being used
+    if (bar.contains(document.activeElement) && ['SELECT', 'INPUT'].includes(document.activeElement.tagName)) return schedulePlayerTuck();
     playerTucked = true;
     bar.classList.add('is-tucked');
   }, 3000);
@@ -716,6 +770,36 @@ function handleMediaAction(action) {
   } else if (action === 'play' && isAudioPaused) {
     resumeQuranAudio(ui.rerender);
   }
+}
+
+async function startTamilDownload(num, rerender, showToast) {
+  if (tamilDownload) {
+    showToast('Please wait for the current download to finish');
+    return;
+  }
+  if (!globalThis.caches) {
+    showToast('Downloads need the app to be opened over HTTPS');
+    return;
+  }
+  const meta = SURAHS_META.find((s) => s.number === num);
+  tamilDownload = { num, pct: 0 };
+  rerender();
+  try {
+    await downloadTamilAudio(num, meta.ayahs, (pct) => {
+      if (pct === tamilDownload.pct) return;
+      tamilDownload.pct = pct;
+      const btn = document.getElementById('btn-download-tamil');
+      if (btn) btn.textContent = `Downloading Tamil audio… ${pct}%`;
+    });
+    tamilSaved.add(num);
+    showToast(`Tamil audio for ${meta.english} saved for offline`);
+  } catch (e) {
+    showToast(e?.name === 'QuotaExceededError'
+      ? 'Not enough storage space on this device'
+      : 'Download stopped. Check your connection and tap again to continue.');
+  }
+  tamilDownload = null;
+  rerender();
 }
 
 async function startDownload(num, rerender, showToast) {
@@ -933,13 +1017,24 @@ async function playTranslation(surahNum, ayahNum, globalNum, token, rerender, sh
   };
 
   const { name, url } = TRANSLATION_AUDIO[playingLang];
-  audioEl.src = url(surahNum, ayahNum, globalNum);
+  const remote = url(surahNum, ayahNum, globalNum);
+  const saved = await readDownload(remote);
+  const blobUrl = saved ? URL.createObjectURL(await saved.blob()) : null;
+  if (token !== playToken) {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    return;
+  }
+  if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
+  audioBlobUrl = blobUrl;
+  audioEl.src = blobUrl || remote;
   audioEl.playbackRate = playbackRate;
   audioEl.onended = finished;
   audioEl.onerror = () => failed(`${name} audio needs an internet connection`);
   try {
     await audioEl.play();
-    if (token === playToken) started();
+    if (token !== playToken) return;
+    started();
+    startHighlightLoop(rerender);
   } catch {
     failed(`${name} audio could not be played. Check your connection.`);
   }
@@ -1004,7 +1099,20 @@ function resumeQuranAudio(rerender) {
 
 function startHighlightLoop(rerender) {
   stopHighlightLoop();
-  if (playingLang !== 'ar') return; // word timings exist only for the Arabic recitation
+  if (playingLang !== 'ar') {
+    // recordings have no word timings: the translation is coloured at the pace of the audio
+    const sweep = () => {
+      if (!audioEl || audioEl.paused || isAudioPaused) return;
+      const card = ayahCard(playingAyahNum);
+      const sameLanguage = card?.querySelector('.ayah-english')?.lang === playingLang;
+      if (sameLanguage && audioEl.duration > 0 && colours('colorTranslation')) {
+        followWord(sweepWords(card, '[data-en-word]', Math.min(1, audioEl.currentTime / audioEl.duration)));
+      }
+      rafId = requestAnimationFrame(sweep);
+    };
+    rafId = requestAnimationFrame(sweep);
+    return;
+  }
 
   const tick = () => {
     if (!audioEl || audioEl.paused || isAudioPaused) return;
@@ -1104,6 +1212,61 @@ function estimateWordProgressByDuration(ayahNum, ratio) {
 
 let lastPaintKey = '';
 
+// Which of the three texts is coloured while playing (Settings); all on unless switched off
+const colours = (key) => ui?.state.quran[key] !== false;
+
+// Keep the words being read on screen, but leave the page alone while the reader is scrolling it
+let userScrolledAt = 0;
+let followedAt = 0;
+for (const type of ['wheel', 'touchmove']) {
+  globalThis.addEventListener?.(type, () => { userScrolledAt = Date.now(); }, { passive: true });
+}
+
+/** The part of the screen not covered by the top bar, the player or the bottom menu */
+function readingArea() {
+  const bar = document.querySelector('.quran-player-bar.is-visible:not(.is-tucked)');
+  const top = Math.max(0, document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0, bar?.getBoundingClientRect().bottom || 0);
+  const menu = document.getElementById('mobile-nav')?.getBoundingClientRect();
+  return { top: top + 8, bottom: (menu?.height ? menu.top : window.innerHeight) - 8 };
+}
+
+/** A new verse: centred if it fits, otherwise from its first line */
+function showVerse(card) {
+  const { top, bottom } = readingArea();
+  const box = card.getBoundingClientRect();
+  const spare = Math.max(0, bottom - top - box.height);
+  window.scrollBy({ top: box.top - top - spare / 2, behavior: 'smooth' });
+  followedAt = Date.now();
+}
+
+/** A long verse: scroll on as the coloured word leaves the screen */
+function followWord(word) {
+  if (!word || Date.now() - userScrolledAt < 4000 || Date.now() - followedAt < 700) return;
+  const { top, bottom } = readingArea();
+  const box = word.getBoundingClientRect();
+  if (box.top >= top && box.bottom <= bottom) return;
+  window.scrollBy({ top: box.top - top - (bottom - top) / 4, behavior: 'smooth' });
+  followedAt = Date.now();
+}
+
+/** Colours the words of transliteration or translation up to this point of the verse (0 to 1) */
+function sweepWords(card, selector, ratio) {
+  const words = card.querySelectorAll(selector);
+  if (!words.length) return null;
+  const exact = ratio * words.length;
+  const active = Math.min(words.length, Math.max(1, Math.ceil(exact)));
+  const fill = Math.round(Math.min(100, Math.max(0, (exact - (active - 1)) * 100)));
+  words.forEach((el, idx) => {
+    const pos = idx + 1;
+    el.classList.toggle('is-sub-active', pos === active);
+    el.classList.toggle('is-sub-passed', pos < active);
+    if (pos === active) el.style.setProperty('--word-fill', `${fill}%`);
+    else if (pos < active) el.style.setProperty('--word-fill', '100%');
+    else el.style.removeProperty('--word-fill');
+  });
+  return words[active - 1];
+}
+
 const ayahCard = (ayahNum) =>
   document.querySelector(`.quran-reader[data-surah="${playingSurahNum}"] #ayah-${ayahNum}`);
 
@@ -1119,7 +1282,7 @@ function updateActiveAyahCardInDom(ayahNum) {
   const card = ayahCard(ayahNum);
   if (card) {
     card.classList.add('is-playing');
-    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showVerse(card);
   }
   const titleEl = document.getElementById('player-bar-title');
   const meta = SURAHS_META.find((s) => s.number === playingSurahNum);
@@ -1141,7 +1304,9 @@ function applyWordHighlightToDom(ayahNum, wordIdx, fillPct = 100) {
   const totalAr = arWords.length || 1;
   let activeArText = '';
 
+  let followed = null;
   arWords.forEach((el, idx) => {
+    if (!colours('colorArabic')) return;
     const pos = idx + 1;
     const isActive = pos === wordIdx;
     const isPassed = pos < wordIdx;
@@ -1154,6 +1319,7 @@ function applyWordHighlightToDom(ayahNum, wordIdx, fillPct = 100) {
     if (isActive) {
       el.style.setProperty('--word-fill', `${roundedFill}%`);
       activeArText = el.textContent.trim();
+      followed = el;
     } else if (isPassed) {
       el.style.setProperty('--word-fill', '100%');
     } else if (el.style.getPropertyValue('--word-fill')) {
@@ -1164,31 +1330,12 @@ function applyWordHighlightToDom(ayahNum, wordIdx, fillPct = 100) {
   // Sweep highlight across transliteration and English sub-down translation smoothly
   const continuousPos = Math.max(0, wordIdx - 1 + roundedFill / 100);
   const progressRatio = Math.min(1, continuousPos / totalAr);
-  for (const selector of ['[data-tr-word]', '[data-en-word]']) {
-    const subWords = card.querySelectorAll(selector);
-    if (!subWords.length) continue;
-    const exactFloat = progressRatio * subWords.length;
-    const activeSubIdx = Math.min(subWords.length, Math.max(1, Math.ceil(exactFloat)));
-    const subFillPct = Math.round(Math.min(100, Math.max(0, (exactFloat - (activeSubIdx - 1)) * 100)));
-    subWords.forEach((el, idx) => {
-      const pos = idx + 1;
-      const isActive = pos === activeSubIdx;
-      const isPassed = pos < activeSubIdx;
-      if (el.classList.contains('is-sub-active') !== isActive) {
-        el.classList.toggle('is-sub-active', isActive);
-      }
-      if (el.classList.contains('is-sub-passed') !== isPassed) {
-        el.classList.toggle('is-sub-passed', isPassed);
-      }
-      if (isActive) {
-        el.style.setProperty('--word-fill', `${subFillPct}%`);
-      } else if (isPassed) {
-        el.style.setProperty('--word-fill', '100%');
-      } else if (el.style.getPropertyValue('--word-fill')) {
-        el.style.removeProperty('--word-fill');
-      }
-    });
+  for (const [key, selector] of [['colorTranslit', '[data-tr-word]'], ['colorTranslation', '[data-en-word]']]) {
+    if (!colours(key)) continue;
+    const word = sweepWords(card, selector, progressRatio);
+    followed ||= word;
   }
+  followWord(followed);
 
   const previewEl = document.getElementById('player-bar-word');
   if (previewEl && activeArText) {

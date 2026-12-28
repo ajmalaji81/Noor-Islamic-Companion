@@ -26,7 +26,7 @@ public class NoorMediaService extends Service {
     public void onCreate() {
         super.onCreate();
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Quran recitation", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel channel = new NotificationChannel(CHANNEL, say("Quran recitation", "குர்ஆன் ஓதுதல்"), NotificationManager.IMPORTANCE_LOW);
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
         session = new MediaSession(this, "Noor");
@@ -66,7 +66,9 @@ public class NoorMediaService extends Service {
                 PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
             .build());
 
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+        // tapping the notification returns to the surah that is playing
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+            new Intent(this, MainActivity.class).putExtra("openPlaying", true),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
@@ -79,11 +81,11 @@ public class NoorMediaService extends Service {
             .setOngoing(playing)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(button(android.R.drawable.ic_media_previous, "Previous surah", "prev", 1))
+            .addAction(button(android.R.drawable.ic_media_previous, say("Previous surah", "முந்தைய சூரா"), "prev", 1))
             .addAction(playing
                 ? button(android.R.drawable.ic_media_pause, "Pause", "pause", 2)
                 : button(android.R.drawable.ic_media_play, "Play", "play", 3))
-            .addAction(button(android.R.drawable.ic_media_next, "Next surah", "next", 4))
+            .addAction(button(android.R.drawable.ic_media_next, say("Next surah", "அடுத்த சூரா"), "next", 4))
             .addAction(button(android.R.drawable.ic_menu_close_clear_cancel, "Stop", "stop", 5))
             .setStyle(new Notification.MediaStyle()
                 .setMediaSession(session.getSessionToken())
@@ -118,5 +120,9 @@ public class NoorMediaService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private String say(String english, String tamil) {
+        return NoorWidget.say(NoorWidget.data(this), english, tamil);
     }
 }

@@ -1,3 +1,5 @@
+import { translitFor } from '../translit.js';
+import { t as tr } from '../i18n.js';
 import { DUA_CATEGORIES, DUAS } from '../data/duas.js';
 import { escapeHtml } from './home.js';
 import { reciteButton, bindReciteButtons, stopRecite } from '../recite.js';
@@ -23,7 +25,7 @@ export function renderDuasView({ state }) {
       const q = searchQuery.toLowerCase();
       return (
         d.title.toLowerCase().includes(q) ||
-        d.english.toLowerCase().includes(q) ||
+        d.english.toLowerCase().includes(q) || tr(d.english).includes(q) || tr(d.title).includes(q) ||
         d.transliteration.toLowerCase().includes(q) ||
         d.category.toLowerCase().includes(q)
       );
@@ -33,7 +35,7 @@ export function renderDuasView({ state }) {
 
   shownIds = filtered.map((d) => d.id);
   const open = DUAS.find((d) => d.id === openId);
-  if (open) return renderDua(open, favSet);
+  if (open) return renderDua(open, favSet, state);
 
   return `
     <div class="view-stack">
@@ -89,7 +91,7 @@ export function renderDuasView({ state }) {
   `;
 }
 
-function renderDua(d, favSet) {
+function renderDua(d, favSet, prefs) {
   const at = shownIds.indexOf(d.id);
   const isFav = favSet.has(d.id);
   return `
@@ -105,7 +107,7 @@ function renderDua(d, favSet) {
         <span class="eyebrow">${escapeHtml(d.category)}</span>
         <h3>${escapeHtml(d.title)}</h3>
         <p class="dua-arabic" dir="rtl">${escapeHtml(d.arabic)}</p>
-        <p class="ayah-translit">${escapeHtml(d.transliteration)}</p>
+        <p class="ayah-translit">${escapeHtml(translitFor(prefs, 'duas', d.arabic, d.transliteration))}</p>
         <p class="dua-english">${escapeHtml(d.english)}</p>
         <div class="card-footer-row">
           <span class="source-pill">${escapeHtml(d.source)}</span>
@@ -119,7 +121,7 @@ function renderDua(d, favSet) {
     </div>`;
 }
 
-export function bindDuasEvents({ root, updateState, rerender, showToast }) {
+export function bindDuasEvents({ root, state: prefs, updateState, rerender, showToast }) {
   bindReciteButtons(root, showToast);
   root.querySelectorAll('[data-open-dua]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -175,7 +177,7 @@ export function bindDuasEvents({ root, updateState, rerender, showToast }) {
     btn.addEventListener('click', async () => {
       const dua = DUAS.find((d) => d.id === btn.dataset.copyDua);
       if (!dua) return;
-      const text = `${dua.title}\n${dua.arabic}\n${dua.transliteration}\n"${dua.english}"\n— ${dua.source}`;
+      const text = `${tr(dua.title)}\n${dua.arabic}\n${translitFor(prefs, 'duas', dua.arabic, dua.transliteration)}\n"${tr(dua.english)}"\n— ${tr(dua.source)}`;
       try {
         await navigator.clipboard.writeText(text);
         showToast('Dua copied to clipboard');

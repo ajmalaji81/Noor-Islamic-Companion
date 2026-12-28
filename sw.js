@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-app-v41';
+const CACHE_NAME = 'noor-app-v58';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -19,6 +19,12 @@ const SHELL_ASSETS = [
   '/media/salah/manifest.json',
   '/js/data/recitations.js',
   '/js/app.js',
+  '/js/i18n.js',
+  '/js/translit.js',
+  '/js/translit-ta.js',
+  '/js/data/ta-ui.js',
+  '/js/data/ta-content.js',
+  '/js/data/ta-verses.js',
   '/js/prayer-calc.js',
   '/js/alarm.js',
   '/js/data/cities.js',
@@ -34,6 +40,7 @@ const SHELL_ASSETS = [
   '/js/views/quran.js',
   '/js/quran-store.js',
   '/js/media-controls.js',
+  '/js/widgets.js',
   '/js/data/tamil-source.js',
   '/js/version.js',
   '/js/online-quotes.js',

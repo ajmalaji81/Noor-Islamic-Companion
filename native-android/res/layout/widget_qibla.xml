@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:padding="10dp"
+    android:background="@drawable/widget_bg">
+    <ImageView android:id="@+id/dial" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:contentDescription="Qibla direction" />
+    <TextView android:id="@+id/bearing" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="#FFFFFF" android:textSize="12sp" />
+    <TextView android:id="@+id/openApp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="3dp" android:text="Open ›" android:textColor="#CFE8DD" android:textSize="11sp" />
+</LinearLayout>

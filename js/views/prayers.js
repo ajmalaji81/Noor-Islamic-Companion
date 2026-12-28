@@ -31,6 +31,98 @@ export function renderPrayersView({ state, times, progress, zoned }) {
         <section class="card">
           <div class="card-header">
             <div>
+              <h3>Today's Schedule & Alarm Controls</h3>
+              <p class="muted-text">
+                Place clock: <strong id="prayers-place-clock">${formatClock(zoned, use12)}</strong>
+                ${progress.next ? ` • Next: <strong>${progress.next.label}</strong> in <strong id="prayers-countdown">${formatCountdown(progress.remainingSeconds)}</strong>` : ''}
+              </p>
+            </div>
+            <label class="switch-label">
+              <input type="checkbox" id="alarm-master-toggle" ${state.alarms.masterEnabled ? 'checked' : ''} />
+              <span>Master Alarm</span>
+            </label>
+          </div>
+
+          <div class="prayer-table">
+            ${PRAYER_ORDER.map((key) => {
+              const p = times[key];
+              if (!p) return '';
+              const isNext = progress.next && progress.next.key === key;
+              const alarmOn = Boolean(state.alarms.prayers[key]);
+              const offsetVal = Number(state.prayerSettings.offsets?.[key] || 0);
+              return `
+                <div class="prayer-row ${isNext ? 'is-next' : ''}">
+                  <div class="prayer-row-main">
+                    <span class="prayer-dot ${isNext ? 'is-next' : ''}"></span>
+                    <div>
+                      <strong>${p.label} <span class="arabic-inline">${p.arabic}</span></strong>
+                      ${isNext ? '<span class="tag-next">Up Next</span>' : ''}
+                    </div>
+                  </div>
+                  <div class="prayer-row-controls">
+                    <div class="offset-stepper" title="Fine-tune minutes">
+                      <button class="step-btn" data-offset-key="${key}" data-delta="-1">−</button>
+                      <span>${offsetVal >= 0 ? `+${offsetVal}` : offsetVal}m</span>
+                      <button class="step-btn" data-offset-key="${key}" data-delta="1">+</button>
+                    </div>
+                    <strong class="prayer-row-time">${use12 ? p.formatted12 : p.formatted24}</strong>
+                    <label class="switch-label compact">
+                      <input type="checkbox" data-alarm-prayer="${key}" ${alarmOn ? 'checked' : ''} />
+                      <span>${alarmOn ? 'On' : 'Off'}</span>
+                    </label>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div id="alarm-status"></div>
+
+          <div class="alarm-settings-row">
+            <label class="field">
+              <span>Alarm Sound</span>
+              <select id="alarm-sound-select" class="input-control">
+                <option value="azaan-short" ${state.alarms.soundPreset === 'azaan-short' ? 'selected' : ''}>Adhan Short (Islamic Call • ~15 sec)</option>
+                <option value="azaan-long" ${state.alarms.soundPreset === 'azaan-long' ? 'selected' : ''}>Adhan Long (Full Islamic Call)</option>
+                <option value="adhan-chime" ${state.alarms.soundPreset === 'adhan-chime' ? 'selected' : ''}>Hijaz Adhan Chime (Offline)</option>
+                <option value="soft-bell" ${state.alarms.soundPreset === 'soft-bell' ? 'selected' : ''}>Soft Crystal Bell (Offline)</option>
+                <option value="gentle-pulse" ${state.alarms.soundPreset === 'gentle-pulse' ? 'selected' : ''}>Gentle Harmonic Tone (Offline)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Pre-Prayer Reminder</span>
+              <select id="alarm-prereminder-select" class="input-control">
+                <option value="0" ${state.alarms.preReminderMinutes === 0 ? 'selected' : ''}>At exact prayer time</option>
+                <option value="5" ${state.alarms.preReminderMinutes === 5 ? 'selected' : ''}>5 minutes before + exact</option>
+                <option value="10" ${state.alarms.preReminderMinutes === 10 ? 'selected' : ''}>10 minutes before + exact</option>
+                <option value="15" ${state.alarms.preReminderMinutes === 15 ? 'selected' : ''}>15 minutes before + exact</option>
+              </select>
+            </label>
+          </div>
+
+          ${
+            !globalThis.Capacitor?.Plugins?.NoorMedia && notifPerm !== 'granted' && notifPerm !== 'unsupported'
+              ? `<div class="notice-banner">
+                  <span>Enable desktop/browser notifications so prayer alarms notify you even in another tab.</span>
+                  <button class="btn btn-sm btn-soft" id="btn-enable-notifs">Allow Notifications</button>
+                </div>`
+              : ''
+          }
+
+          ${
+            times.midnight && times.lastThird
+              ? `<div class="night-times-row">
+                  <div><span>Islamic Midnight:</span> <strong>${use12 ? times.midnight.formatted12 : times.midnight.formatted24}</strong></div>
+                  <div><span>Last Third (Tahajjud):</span> <strong>${use12 ? times.lastThird.formatted12 : times.lastThird.formatted24}</strong></div>
+                </div>`
+              : ''
+          }
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
               <h3>Place & Timing Selection</h3>
               <p class="muted-text">
                 Active: <strong>${escapeHtml(state.location.name)}</strong>
@@ -107,96 +199,6 @@ export function renderPrayersView({ state, times, progress, zoned }) {
               </select>
             </label>
           </div>
-        </section>
-
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h3>Today's Schedule & Alarm Controls</h3>
-              <p class="muted-text">
-                Place clock: <strong id="prayers-place-clock">${formatClock(zoned, use12)}</strong>
-                ${progress.next ? ` • Next: <strong>${progress.next.label}</strong> in <strong id="prayers-countdown">${formatCountdown(progress.remainingSeconds)}</strong>` : ''}
-              </p>
-            </div>
-            <label class="switch-label">
-              <input type="checkbox" id="alarm-master-toggle" ${state.alarms.masterEnabled ? 'checked' : ''} />
-              <span>Master Alarm</span>
-            </label>
-          </div>
-
-          <div class="alarm-settings-row">
-            <label class="field">
-              <span>Alarm Sound</span>
-              <select id="alarm-sound-select" class="input-control">
-                <option value="azaan-short" ${state.alarms.soundPreset === 'azaan-short' ? 'selected' : ''}>Adhan Short (Islamic Call • ~15 sec)</option>
-                <option value="azaan-long" ${state.alarms.soundPreset === 'azaan-long' ? 'selected' : ''}>Adhan Long (Full Islamic Call)</option>
-                <option value="adhan-chime" ${state.alarms.soundPreset === 'adhan-chime' ? 'selected' : ''}>Hijaz Adhan Chime (Offline)</option>
-                <option value="soft-bell" ${state.alarms.soundPreset === 'soft-bell' ? 'selected' : ''}>Soft Crystal Bell (Offline)</option>
-                <option value="gentle-pulse" ${state.alarms.soundPreset === 'gentle-pulse' ? 'selected' : ''}>Gentle Harmonic Tone (Offline)</option>
-              </select>
-            </label>
-
-            <label class="field">
-              <span>Pre-Prayer Reminder</span>
-              <select id="alarm-prereminder-select" class="input-control">
-                <option value="0" ${state.alarms.preReminderMinutes === 0 ? 'selected' : ''}>At exact prayer time</option>
-                <option value="5" ${state.alarms.preReminderMinutes === 5 ? 'selected' : ''}>5 minutes before + exact</option>
-                <option value="10" ${state.alarms.preReminderMinutes === 10 ? 'selected' : ''}>10 minutes before + exact</option>
-                <option value="15" ${state.alarms.preReminderMinutes === 15 ? 'selected' : ''}>15 minutes before + exact</option>
-              </select>
-            </label>
-          </div>
-
-          ${
-            notifPerm !== 'granted' && notifPerm !== 'unsupported'
-              ? `<div class="notice-banner">
-                  <span>Enable desktop/browser notifications so prayer alarms notify you even in another tab.</span>
-                  <button class="btn btn-sm btn-soft" id="btn-enable-notifs">Allow Notifications</button>
-                </div>`
-              : ''
-          }
-
-          <div class="prayer-table">
-            ${PRAYER_ORDER.map((key) => {
-              const p = times[key];
-              if (!p) return '';
-              const isNext = progress.next && progress.next.key === key;
-              const alarmOn = Boolean(state.alarms.prayers[key]);
-              const offsetVal = Number(state.prayerSettings.offsets?.[key] || 0);
-              return `
-                <div class="prayer-row ${isNext ? 'is-next' : ''}">
-                  <div class="prayer-row-main">
-                    <span class="prayer-dot ${isNext ? 'is-next' : ''}"></span>
-                    <div>
-                      <strong>${p.label} <span class="arabic-inline">${p.arabic}</span></strong>
-                      ${isNext ? '<span class="tag-next">Up Next</span>' : ''}
-                    </div>
-                  </div>
-                  <div class="prayer-row-controls">
-                    <div class="offset-stepper" title="Fine-tune minutes">
-                      <button class="step-btn" data-offset-key="${key}" data-delta="-1">−</button>
-                      <span>${offsetVal >= 0 ? `+${offsetVal}` : offsetVal}m</span>
-                      <button class="step-btn" data-offset-key="${key}" data-delta="1">+</button>
-                    </div>
-                    <strong class="prayer-row-time">${use12 ? p.formatted12 : p.formatted24}</strong>
-                    <label class="switch-label compact">
-                      <input type="checkbox" data-alarm-prayer="${key}" ${alarmOn ? 'checked' : ''} />
-                      <span>${alarmOn ? 'On' : 'Off'}</span>
-                    </label>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-
-          ${
-            times.midnight && times.lastThird
-              ? `<div class="night-times-row">
-                  <div><span>Islamic Midnight:</span> <strong>${use12 ? times.midnight.formatted12 : times.midnight.formatted24}</strong></div>
-                  <div><span>Last Third (Tahajjud):</span> <strong>${use12 ? times.lastThird.formatted12 : times.lastThird.formatted24}</strong></div>
-                </div>`
-              : ''
-          }
         </section>
       </div>
     </div>
@@ -318,14 +320,24 @@ export function bindPrayersEvents({ root, state, updateState, detectGpsLocation,
     });
   });
 
+  showAlarmStatus(root.querySelector('#alarm-status'));
+
   root.querySelector('#btn-gps-location')?.addEventListener('click', () => detectGpsLocation());
 
   root.querySelector('#btn-stop-alarm-sound')?.addEventListener('click', () => {
     alarmEngine.stopSound();
+    globalThis.Capacitor?.Plugins?.NoorMedia?.stopAlarm?.({}).catch(() => {});
     showToast('Alarm sound stopped');
   });
 
   root.querySelector('#btn-test-alarm')?.addEventListener('click', () => {
+    const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+    if (native?.testAlarm) {
+      native.testAlarm({ sound: state.alarms.soundPreset })
+        .then(() => showToast('Alarm in 15 seconds. Lock the phone now to test it.'))
+        .catch(() => showToast('Could not set the test alarm'));
+      return;
+    }
     alarmEngine.testAlarm(state.location.name, state.alarms.soundPreset);
   });
 
@@ -383,6 +395,25 @@ export function bindPrayersEvents({ root, state, updateState, detectGpsLocation,
         s.prayerSettings.offsets[key] = (Number(s.prayerSettings.offsets[key] || 0)) + delta;
       });
     });
+  });
+}
+
+/** Android app only: what still stops alarms from ringing on time, each with a button to fix it */
+async function showAlarmStatus(box) {
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  if (!box || !native?.alarmStatus) return;
+  const status = await native.alarmStatus().catch(() => null);
+  if (!status) return;
+  const problems = [
+    !status.notifications && ['notifications', 'Notifications are off, so alarms cannot show.', 'Allow notifications'],
+    !status.exact && ['exact', 'Exact alarms are not allowed, so the adhan may be late.', 'Allow exact alarms'],
+    !status.battery && ['battery', 'Battery saving may delay or block alarms. Set Noor to "Not optimised" or "Unrestricted".', 'Battery settings']
+  ].filter(Boolean);
+  box.innerHTML = problems
+    .map(([type, text, label]) => `<div class="notice-banner"><span>${text}</span><button type="button" class="btn btn-sm btn-soft" data-alarm-fix="${type}">${label}</button></div>`)
+    .join('');
+  box.querySelectorAll('[data-alarm-fix]').forEach((btn) => {
+    btn.addEventListener('click', () => native.openAlarmSettings({ type: btn.dataset.alarmFix }).catch(() => {}));
   });
 }
 

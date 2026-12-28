@@ -59,6 +59,52 @@ export function audioSource(path, native = isNativeApp()) {
   return native && m && !APP_SURAHS.includes(Number(m[1])) ? `${AUDIO_HOST}audio/quran/${m[1]}.mp3` : path;
 }
 
+export const tamilAudioUrl = (surah, ayah) =>
+  `https://d.quranenc.com/data/audio/tamil_omar_brief/${String(surah).padStart(3, '0')}${String(ayah).padStart(3, '0')}.mp3`;
+
+const tamilMarker = (n) => `/offline/tamil/${n}`;
+
+/** Surahs whose Tamil audio is fully saved */
+export async function downloadedTamil() {
+  const found = new Set();
+  if (!globalThis.caches) return found;
+  const cache = await caches.open(AUDIO_CACHE);
+  for (const req of await cache.keys()) {
+    const m = new URL(req.url).pathname.match(/^\/offline\/tamil\/(\d+)$/);
+    if (m) found.add(Number(m[1]));
+  }
+  return found;
+}
+
+/** One file per verse. Files already saved are skipped, so a retry carries on where it stopped. */
+export async function downloadTamilAudio(n, verses, onProgress) {
+  const cache = await caches.open(AUDIO_CACHE);
+  let next = 1;
+  let done = 0;
+  let failure = null;
+  const worker = async () => {
+    while (!failure && next <= verses) {
+      const url = tamilAudioUrl(n, next++);
+      try {
+        if (!(await cache.match(url))) {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await cache.put(url, res);
+        }
+        done += 1;
+        onProgress(Math.min(99, Math.floor((done / verses) * 100)));
+      } catch (e) {
+        failure = e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, verses) }, worker));
+  if (failure) throw failure;
+  // Written last, so a half-finished download never shows as saved
+  await cache.put(new URL(tamilMarker(n), location.origin + '/').href, new Response('ok'));
+  navigator.storage?.persist?.();
+}
+
 const marker = (n) => `/offline/surah/${n}`;
 
 export async function downloadedSurahs() {

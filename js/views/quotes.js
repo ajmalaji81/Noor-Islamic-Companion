@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.js';
 import { INSPIRATION_QUOTES } from '../data/quotes.js';
 import { escapeHtml, getQuoteOfTheDay } from './home.js';
 import { reciteButton, bindReciteButtons } from '../recite.js';
@@ -291,7 +292,7 @@ export function bindQuotesEvents({ root, updateState, rerender, showToast }) {
 }
 
 function formatQuoteMessage(q) {
-  return `${q.arabic ? q.arabic + '\n\n' : ''}“${q.text}”\n— ${q.source}\n\nShared via Noor Islamic Companion 🌙`;
+  return `${q.arabic ? q.arabic + '\n\n' : ''}“${tr(q.text)}”\n— ${tr(q.source)}\n\n${tr('Shared via Noor Islamic Companion')} 🌙`;
 }
 
 /**
@@ -432,7 +433,7 @@ function drawNatureQuoteCard(canvas, quote, themeId) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4d38c';
   ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(quote.topic.toUpperCase(), W / 2, 145);
+  ctx.fillText(tr(quote.topic).toUpperCase(), W / 2, 145);
 
   // 5. Arabic + English Quote Typography
   let yCursor = 240;
@@ -451,7 +452,7 @@ function drawNatureQuoteCard(canvas, quote, themeId) {
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '600 40px "Plus Jakarta Sans", system-ui, sans-serif';
-  const enLines = wrapCanvasText(ctx, `“${quote.text}”`, W - 190);
+  const enLines = wrapCanvasText(ctx, `“${tr(quote.text)}”`, W - 190);
   for (const line of enLines) {
     ctx.fillText(line, W / 2, yCursor);
     yCursor += 56;
@@ -460,11 +461,11 @@ function drawNatureQuoteCard(canvas, quote, themeId) {
   // 6. Source & Footer Watermark
   ctx.fillStyle = '#f4d38c';
   ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`— ${quote.source}`, W / 2, Math.min(H - 170, yCursor + 36));
+  ctx.fillText(`— ${tr(quote.source)}`, W / 2, Math.min(H - 170, yCursor + 36));
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
   ctx.font = '500 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Noor • Islamic Companion', W / 2, H - 96);
+  ctx.fillText(tr('Noor • Islamic Companion'), W / 2, H - 96);
 }
 
 function drawCrescent(ctx, cx, cy, r, color) {

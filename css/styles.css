@@ -686,15 +686,15 @@ a {
 
 .arabic-quote {
   font-family: var(--font-arabic);
-  font-size: 1.45rem;
+  font-size: calc(1.45rem * var(--ar-quotes, 1));
   line-height: 1.9;
-  color: var(--emerald);
+  color: var(--col-quotes, var(--emerald));
   margin: 10px 0;
 }
 
 .arabic-quote-hero {
   font-family: var(--font-arabic);
-  font-size: 1.85rem;
+  font-size: calc(1.85rem * var(--ar-quotes, 1));
   line-height: 1.9;
   color: #f4d38c;
   margin: 14px 0 8px;
@@ -722,7 +722,7 @@ a {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 18px;
 }
 
@@ -1365,7 +1365,7 @@ a {
 /* Rakat */
 .rakat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 18px;
 }
 
@@ -1484,13 +1484,14 @@ a {
 
 .duas-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 18px;
 }
 
 .dua-arabic {
   font-family: var(--font-arabic);
-  font-size: 1.65rem;
+  font-size: calc(1.65rem * var(--ar-duas, 1));
+  color: var(--col-duas, var(--ink));
   line-height: 2;
   text-align: right;
   margin: 8px 0;
@@ -1512,9 +1513,9 @@ a {
 
 .tasbih-arabic {
   font-family: var(--font-arabic);
-  font-size: 2rem;
+  font-size: calc(2rem * var(--ar-tasbih, 1));
   line-height: 1.7;
-  color: var(--emerald);
+  color: var(--col-tasbih, var(--emerald));
 }
 
 .tasbih-tap-ring {
@@ -2010,7 +2011,6 @@ a {
 /* Keep cards inside narrow phone screens */
 @media (max-width: 780px) {
   .two-col-layout, .quran-layout { grid-template-columns: minmax(0, 1fr); }
-  [class*="prayer-row"] { flex-wrap: wrap; min-width: 0; }
   .card-header, .place-search-box { flex-wrap: wrap; }
   .place-search-box > input { flex: 1 1 160px; min-width: 0; }
 }
@@ -2041,3 +2041,63 @@ a {
 .listen-row { align-items: center; margin-top: 14px; }
 
 .ayah-footnote { margin-top: 6px; font-size: 0.8rem; color: var(--ink-muted); white-space: pre-line; }
+
+.player-jump { display: flex; align-items: center; gap: 6px; }
+.player-jump .input-control { width: 112px; }
+
+.widget-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.widget-gallery figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.widget-gallery img { max-width: 100%; max-height: 150px; }
+.widget-gallery figcaption { display: flex; flex-direction: column; flex: 1; }
+
+/* Prayer times in columns, so every row lines up */
+.prayer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px 60px; column-gap: 12px; row-gap: 8px; }
+.prayer-row-main { grid-column: 1; grid-row: 1; min-width: 0; }
+.prayer-row-controls { display: contents; }
+.offset-stepper { grid-column: 2; grid-row: 1; justify-self: end; }
+.prayer-row-time { grid-column: 3; grid-row: 1; min-width: 0; white-space: nowrap; }
+.prayer-row-controls .switch-label { grid-column: 4; grid-row: 1; justify-self: start; }
+.tag-next { display: inline-block; white-space: nowrap; }
+#alarm-status:not(:empty) { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+@media (max-width: 780px) {
+  .prayer-row { grid-template-columns: minmax(0, 1fr) 84px 60px; }
+  .prayer-row-time { grid-column: 2; }
+  .prayer-row-controls .switch-label { grid-column: 3; }
+  .offset-stepper { grid-column: 1; grid-row: 2; justify-self: start; }
+}
+.prayer-dot { flex-shrink: 0; }
+@media (max-width: 780px) {
+  .prayer-row-main .arabic-inline { display: block; margin: 0; }
+  .tag-next { margin: 4px 0 0; }
+}
+
+/* Settings sections that open on tap */
+.settings-fold > summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; list-style: none; max-width: 560px; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold > summary span { display: flex; flex-direction: column; }
+.settings-fold > summary::after { content: '▸'; font-size: 1.1rem; color: var(--ink-muted); }
+.settings-fold[open] > summary { margin-bottom: 12px; }
+.settings-fold[open] > summary::after { content: '▾'; }
+.settings-fold .two-col-layout { grid-template-columns: minmax(0, 1fr); }
+
+.preset-item .surah-ar { font-size: calc(1.15rem * var(--ar-tasbih, 1)); }
+.preset-item .surah-ar { color: var(--col-tasbih, var(--emerald)); }
+/* widget pictures: a stand-in wallpaper shows what is see-through */
+.widget-wall { background: linear-gradient(135deg, #f7b267, #8ecae6 55%, #b388eb); padding: 10px; border-radius: 16px; display: flex; justify-content: center; }
+.widget-shot { border-radius: 16px; display: block; }
+.widget-shot.bg-green { background: #0b3d2e; }
+.widget-shot.bg-translucent { background: rgba(11, 61, 46, 0.55); }
+.widget-shot.bg-dark { background: rgba(0, 0, 0, 0.5); }
+.widget-wall .widget-shot { max-height: 130px; }
+/* Tamil words are wider: keep the prayer times in one straight column */
+html[lang="ta"] .prayer-row { grid-template-columns: minmax(0, 1fr) auto 98px 26px; }
+html[lang="ta"] .prayer-row-controls .switch-label span { display: none; }
+@media (max-width: 780px) {
+  html[lang="ta"] .prayer-row { grid-template-columns: minmax(0, 1fr) 98px 26px; }
+}
+
+/* long pill text wraps under the title on narrow phones */
+@media (max-width: 380px) {
+  .rakat-card .card-header { flex-wrap: wrap; }
+  .rakat-card .source-pill { white-space: normal; }
+}

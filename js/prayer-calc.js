@@ -461,20 +461,32 @@ export function getQiblaInfo(lat, lng) {
   };
 }
 
+const HIJRI_MONTHS = [
+  'Muharram', 'Safar', "Rabi' al-Awwal", "Rabi' al-Thani",
+  'Jumada al-Ula', 'Jumada al-Akhirah', 'Rajab', "Sha'ban",
+  'Ramadan', 'Shawwal', "Dhu al-Qi'dah", 'Dhu al-Hijjah'
+];
+
 /**
  * Returns formatted Hijri date string for the given Date and IANA timeZone.
  */
 export function getHijriDate(date = new Date(), timeZone) {
   try {
-    const fmt = new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', {
+    // Only the numbers are taken from the device: some Android phones name Islamic
+    // month 7 "July" and add "BC", so the month is named here
+    const parts = new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura-nu-latn', {
       timeZone,
       day: 'numeric',
-      month: 'long',
+      month: 'numeric',
       year: 'numeric'
-    });
-    const formatted = fmt.format(date);
-    if (formatted && !formatted.includes('Invalid')) {
-      return formatted.replace(' AH', '') + ' AH';
+    }).formatToParts(date);
+    const value = (type) => parseInt(parts.find((p) => p.type === type)?.value, 10);
+    const day = value('day');
+    const month = value('month');
+    const year = value('year') || value('relatedYear');
+    // a device without the Islamic calendar answers with a Gregorian year
+    if (day && HIJRI_MONTHS[month - 1] && year > 1300 && year < 1800) {
+      return `${HIJRI_MONTHS[month - 1]} ${day}, ${year} AH`;
     }
   } catch {
     // Fallback below
@@ -483,11 +495,6 @@ export function getHijriDate(date = new Date(), timeZone) {
 }
 
 function fallbackHijriDate(date) {
-  const HIJRI_MONTHS = [
-    'Muharram', 'Safar', "Rabi' al-Awwal", "Rabi' al-Thani",
-    'Jumada al-Ula', 'Jumada al-Akhirah', 'Rajab', "Sha'ban",
-    'Ramadan', 'Shawwal', "Dhu al-Qi'dah", 'Dhu al-Hijjah'
-  ];
   let day = date.getDate();
   let month = date.getMonth() + 1;
   let year = date.getFullYear();

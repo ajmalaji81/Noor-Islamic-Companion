@@ -1,3 +1,4 @@
+import { initLanguage } from './i18n.js';
 import {
   computePrayerTimes,
   formatCountdown,
@@ -10,15 +11,14 @@ import { WORLD_CITIES } from './data/cities.js';
 import { characterSvg } from './characters.js';
 import { stopRecite } from './recite.js';
 import { renderHomeView, bindHomeEvents, formatClock, escapeHtml } from './views/home.js';
-import { renderPrayersView, bindPrayersEvents } from './views/prayers.js';
 import { renderQiblaView, bindQiblaEvents, cleanupQiblaSensors } from './views/qibla.js';
-import { renderQuranView, bindQuranEvents, showSurahList } from './views/quran.js';
+import { renderQuranView, bindQuranEvents, showSurahList, openPlayingSurah, pauseQuranForAlarm } from './views/quran.js';
 import { loadOnlineQuotes } from './online-quotes.js';
-import { renderSettingsView, bindSettingsEvents } from './views/settings.js';
+import { buildWidgetData, buildAlarms } from './widgets.js';
+import { renderSettingsView, bindSettingsEvents, openSettingsSection, closeSettingsSections } from './views/settings.js';
 import { renderRakatView, bindRakatEvents } from './views/rakat.js';
-import { renderSalahView, bindSalahEvents } from './views/salah.js';
 import { renderDuasView, bindDuasEvents, showDuaList } from './views/duas.js';
-import { renderTasbihView, bindTasbihEvents } from './views/tasbih.js';
+import { renderTasbihView, bindTasbihEvents, applyTasbihTap } from './views/tasbih.js';
 import { renderQuotesView, bindQuotesEvents } from './views/quotes.js';
 import { renderMosquesView, bindMosquesEvents } from './views/mosques.js';
 
@@ -26,11 +26,9 @@ const STORAGE_KEY = 'noor_islamic_app_v1';
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: '🌙' },
-  { id: 'prayers', label: 'Prayer & Alarm', icon: '⏰' },
   { id: 'qibla', label: 'Qibla', icon: '🧭' },
   { id: 'quran', label: 'Quran', icon: '📖' },
-  { id: 'rakat', label: 'Rakat', icon: '🕌' },
-  { id: 'salah', label: 'Learn Salah', icon: '🧎' },
+  { id: 'rakat', label: 'Rakat & Salah', icon: '🕌' },
   { id: 'duas', label: 'Duas', icon: '🤲' },
   { id: 'tasbih', label: 'Tasbih', icon: '📿' },
   { id: 'quotes', label: 'Quotes', icon: '✨' },
@@ -161,6 +159,9 @@ function loadState() {
 }
 
 let state = loadState();
+if (state.activeView === 'prayers') state.activeView = 'settings';
+if (state.activeView === 'salah') state.activeView = 'rakat';
+initLanguage(state.appLanguage);
 let toastTimer = null;
 let lastRenderedPrayerDay = '';
 let lastRenderedNextPrayer = '';
@@ -171,6 +172,53 @@ function saveState() {
   } catch {
     // Ignore storage quota issues
   }
+  scheduleWidgetPush();
+}
+
+const nativeAlarms = () => (globalThis.Capacitor?.Plugins?.NoorMedia?.setAlarms ? globalThis.Capacitor.Plugins.NoorMedia : null);
+
+// a native alarm started or stopped while the app is open
+function watchAlarms() {
+  nativeAlarms()?.addListener?.('alarm', ({ on, title, text }) => {
+    if (!on) {
+      hideAlarmModal();
+      return;
+    }
+    pauseQuranForAlarm();
+    stopRecite();
+    const modal = document.getElementById('alarm-modal');
+    if (!modal) return;
+    modal.querySelector('#alarm-modal-title').textContent = title;
+    modal.querySelector('#alarm-modal-sub').textContent = text;
+    modal.querySelector('#alarm-companion').innerHTML = characterSvg(state.companion, 'wave');
+    modal.classList.add('is-open');
+  });
+}
+
+// Android home screen widgets (see widgets.js)
+let widgetTimer = null;
+function scheduleWidgetPush() {
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  if (!native?.setWidgetData) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(() => {
+    native.setWidgetData({ json: JSON.stringify(buildWidgetData(state)) }).catch(() => {});
+    native.setAlarms?.({ json: JSON.stringify(buildAlarms(state)) }).catch(() => {});
+  }, 800);
+}
+
+// on start and every return to the app: count the widget's tasbih taps, open what a widget asked for
+async function syncWidgets() {
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  if (!native?.takeWidgetState) return;
+  try {
+    const { taps, open } = await native.takeWidgetState();
+    if (taps > 0) updateState((s) => { for (let i = 0; i < taps; i++) applyTasbihTap(s.tasbih); });
+    if (open) navigate(open);
+  } catch {
+    // an older app shell without widgets
+  }
+  scheduleWidgetPush();
 }
 
 function updateState(mutator) {
@@ -182,9 +230,24 @@ function updateState(mutator) {
 
 function applyTheme() {
   document.documentElement.dataset.theme = state.theme === 'dark' ? 'dark' : 'light';
+  // Arabic size for Quotes, Tasbih and Duas (Settings)
+  for (const key of ['quotes', 'tasbih', 'duas']) {
+    document.documentElement.style.setProperty(`--ar-${key}`, (state.textSize?.[key] || 100) / 100);
+    const colour = state.textColor?.[key];
+    if (colour) document.documentElement.style.setProperty(`--col-${key}`, colour);
+    else document.documentElement.style.removeProperty(`--col-${key}`);
+  }
 }
 
 function navigate(viewId) {
+  // Prayer & Alarm lives inside Settings; old links and widgets still ask for 'prayers'
+  const openPrayers = viewId === 'prayers';
+  if (openPrayers) {
+    openSettingsSection('prayers');
+    viewId = 'settings';
+  } else if (viewId === 'settings' && state.activeView !== 'settings') {
+    closeSettingsSections();
+  }
   if (!NAV_ITEMS.some((n) => n.id === viewId)) return;
   if (state.activeView === 'qibla' && viewId !== 'qibla') {
     cleanupQiblaSensors();
@@ -256,6 +319,14 @@ window.noorBack = () => {
     return true;
   }
   return false;
+};
+
+window.noorSync = syncWidgets;
+
+// Tapping the Quran notification (see MainActivity)
+window.noorOpenPlaying = () => {
+  if (state.activeView !== 'quran') navigate('quran');
+  openPlayingSurah();
 };
 
 function detectGpsLocation() {
@@ -407,10 +478,6 @@ function renderApp() {
   };
 
   switch (state.activeView) {
-    case 'prayers':
-      main.innerHTML = renderPrayersView(ctx);
-      bindPrayersEvents({ root: main, ...ctx });
-      break;
     case 'qibla':
       main.innerHTML = renderQiblaView(ctx);
       bindQiblaEvents({ root: main, ...ctx });
@@ -426,10 +493,6 @@ function renderApp() {
     case 'rakat':
       main.innerHTML = renderRakatView(ctx);
       bindRakatEvents({ root: main, ...ctx });
-      break;
-    case 'salah':
-      main.innerHTML = renderSalahView(ctx);
-      bindSalahEvents({ root: main, ...ctx });
       break;
     case 'duas':
       main.innerHTML = renderDuasView(ctx);
@@ -495,7 +558,7 @@ function tickEverySecond() {
     topNext.textContent = `${snapshot.progress.next.label} in ${countdownText}`;
   }
 
-  alarmEngine.tick({
+  if (!nativeAlarms()) alarmEngine.tick({
     times: snapshot.times,
     location: state.location,
     alarms: state.alarms,
@@ -569,6 +632,7 @@ function init() {
   setupPwaInstall();
   loadOnlineQuotes(() => {
     if (state.activeView === 'home' || state.activeView === 'quotes') renderApp();
+    scheduleWidgetPush();
   });
 
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
@@ -580,16 +644,23 @@ function init() {
   document.getElementById('topbar-place-btn')?.addEventListener('click', () => navigate('prayers'));
   document.getElementById('btn-alarm-dismiss')?.addEventListener('click', () => {
     alarmEngine.dismiss();
+    nativeAlarms()?.stopAlarm({}).catch(() => {});
     hideAlarmModal();
   });
   document.getElementById('btn-alarm-snooze')?.addEventListener('click', () => {
-    alarmEngine.snooze(5);
+    if (nativeAlarms()) nativeAlarms().stopAlarm({ snooze: 5 }).catch(() => {});
+    else alarmEngine.snooze(5);
     hideAlarmModal();
     showToast('Prayer alarm snoozed for 5 minutes');
   });
 
   renderApp();
   playViewEnter();
+  syncWidgets();
+  watchAlarms();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncWidgets();
+  });
   setInterval(tickEverySecond, 1000);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.js';
 import {
   PRAYER_ORDER,
   formatCountdown,
@@ -176,7 +177,7 @@ export function bindHomeEvents({ root, state, updateState, navigate, showToast }
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
       const q = getQuoteOfTheDay();
-      const text = `${q.arabic ? q.arabic + '\n' : ''}"${q.text}" — ${q.source}`;
+      const text = `${q.arabic ? q.arabic + '\n' : ''}"${tr(q.text)}" — ${tr(q.source)}`;
       try {
         await navigator.clipboard.writeText(text);
         showToast('Quote copied to clipboard');

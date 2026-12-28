@@ -1,3 +1,4 @@
+import { translitFor } from '../translit.js';
 import { escapeHtml } from './home.js';
 import { COMPANIONS, normalizeCompanion } from '../characters.js';
 import { mediaFor } from '../data/salah-shots.js';
@@ -59,7 +60,7 @@ export function renderSalahView({ state }) {
     </div>`;
 }
 
-function infoHtml(steps) {
+function infoHtml(steps, prefs) {
   const s = steps[index];
   return `
     <div class="step-counter">Rakat ${s.rakat} of ${rakats} • Step ${index + 1} of ${steps.length}</div>
@@ -69,7 +70,7 @@ function infoHtml(steps) {
       s.arabic
         ? `<p class="salah-arabic" dir="rtl">${escapeHtml(s.arabic)}</p>
            ${s.repeat > 1 ? `<span class="source-pill">Say ${s.repeat} times</span>` : ''}
-           <p class="ayah-translit">${escapeHtml(s.transliteration)}</p>
+           <p class="ayah-translit">${escapeHtml(translitFor(prefs, 'prayer', s.arabic, s.transliteration))}</p>
            <p class="ayah-english">${escapeHtml(s.english)}</p>
            <div class="card-footer-row">${s.source ? `<span class="source-pill">${escapeHtml(s.source)}</span>` : '<span></span>'}${reciteButton(s.audioId)}</div>`
         : ''
@@ -202,7 +203,7 @@ export function bindSalahEvents({ root, state, updateState, rerender, showToast 
   };
 
   const show = () => {
-    info.innerHTML = infoHtml(steps);
+    info.innerHTML = infoHtml(steps, state);
     bindReciteButtons(info, showToast);
     // The controls stay under the picture, so only their state changes
     root.querySelector('[data-salah-go="-1"]').disabled = index === 0;
