@@ -18,13 +18,14 @@ export function isNewer(a, b) {
 export async function checkForUpdate(fetchImpl = fetch) {
   try {
     const res = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
-    if (res.status === 404) return 'No download has been published yet.';
+    if (res.status === 404) return { message: 'No download has been published yet.' };
     const { tag_name: tag } = await res.json();
     if (!tag) throw new Error('no release');
-    return isNewer(tag, APP_VERSION)
-      ? `New version ${tag.replace(/^v/i, '')} is available. Tap Download.`
-      : 'You have the latest version.';
+    const version = tag.replace(/^v/i, '');
+    return isNewer(version, APP_VERSION)
+      ? { download: true, message: `New version ${version} is available. Downloading… open the file to install it.` }
+      : { message: `You have the latest version: ${APP_VERSION}.` };
   } catch {
-    return 'Could not check. Connect to the internet and try again.';
+    return { message: 'Could not check. Connect to the internet and try again.' };
   }
 }
