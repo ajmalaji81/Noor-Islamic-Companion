@@ -1,3 +1,3 @@
 // Raise both on every release: Android only treats a higher code as an update
-export const APP_VERSION = '1.20.1';
-export const APP_VERSION_CODE = 27;
+export const APP_VERSION = '1.21.0';
+export const APP_VERSION_CODE = 28;

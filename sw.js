@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-app-v58';
+const CACHE_NAME = 'noor-app-v59';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -20,6 +20,7 @@ const SHELL_ASSETS = [
   '/js/data/recitations.js',
   '/js/app.js',
   '/js/i18n.js',
+  '/js/update.js',
   '/js/translit.js',
   '/js/translit-ta.js',
   '/js/data/ta-ui.js',

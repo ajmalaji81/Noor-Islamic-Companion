@@ -1,3 +1,4 @@
+import { isNewer } from '../js/update.js';
 import { tamilTranslit } from '../js/translit-ta.js';
 import { buildWidgetData, buildAlarms } from '../js/widgets.js';
 import { applyTasbihTap } from '../js/views/tasbih.js';
@@ -251,6 +252,12 @@ for (let n = 1; n <= 114; n++) {
   assert.equal(tamilTranslit('بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'), 'பிஸ்மில்லாஹிர்ரஹ்மானிர்ரஹீம்');
   assert.equal(tamilTranslit('ٱللَّهُ ٱلصَّمَدُ'), 'அல்லாஹுஸ்ஸமத்');
   assert.equal(tamilTranslit('بِاسْمِكَ اللَّهُمَّ'), 'பிஸ்மிகல்லாஹும்ம்');
+}
+
+// Update check compares versions by number, not as text
+{
+  assert.equal(isNewer('v1.10.0', '1.9.2'), true);
+  assert.equal(isNewer('1.21.0', '1.21.0'), false);
 }
 
 // 10. Learn Salah: order of the prayer and the figure's posture

@@ -1,0 +1,30 @@
+// The newest APK is attached to the latest GitHub release under one fixed name,
+// so this link never changes.
+import { APP_VERSION } from './version.js';
+
+const REPO = 'ajmalaji81/Noor-Islamic-Companion';
+export const APK_URL = `https://github.com/${REPO}/releases/latest/download/Noor.apk`;
+
+/** Is version a newer than version b? "1.10.0" is newer than "1.9.2". */
+export function isNewer(a, b) {
+  const parts = (v) => String(v).replace(/^v/i, '').split('.').map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
+
+export async function checkForUpdate(fetchImpl = fetch) {
+  try {
+    const res = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
+    if (res.status === 404) return 'No download has been published yet.';
+    const { tag_name: tag } = await res.json();
+    if (!tag) throw new Error('no release');
+    return isNewer(tag, APP_VERSION)
+      ? `New version ${tag.replace(/^v/i, '')} is available. Tap Download.`
+      : 'You have the latest version.';
+  } catch {
+    return 'Could not check. Connect to the internet and try again.';
+  }
+}

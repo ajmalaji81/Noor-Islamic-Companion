@@ -1,4 +1,5 @@
 import { translitFor, translitScript } from '../translit.js';
+import { APK_URL, checkForUpdate } from '../update.js';
 import { renderPrayersView, bindPrayersEvents } from './prayers.js';
 import { TAMIL_VERSION } from '../data/tamil-source.js';
 import { escapeHtml } from './home.js';
@@ -186,6 +187,15 @@ export function renderSettingsView(ctx) {
           : ''
       }
 
+      ${fold('update', '⬇ Get the latest app', 'Download or share the Android app', `<section class="card settings-card">
+        <div class="inline-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-check-update">Check for update</button>
+          <a class="btn btn-primary btn-sm" href="${APK_URL}" target="_blank" rel="noopener noreferrer">Download latest APK</a>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-share-app">Copy download link</button>
+        </div>
+        <p class="muted-text" id="update-status" aria-live="polite"></p>
+      </section>`)}
+
       <p class="app-version">Noor • Version ${APP_VERSION}</p>
     </div>
   `;
@@ -197,6 +207,19 @@ export function bindSettingsEvents(ctx) {
     el.addEventListener('toggle', () => (el.open ? openFolds.add(el.dataset.fold) : openFolds.delete(el.dataset.fold)));
   });
   bindPrayersEvents(ctx);
+  const status = root.querySelector('#update-status');
+  root.querySelector('#btn-check-update').addEventListener('click', async () => {
+    status.textContent = 'Checking…';
+    status.textContent = await checkForUpdate();
+  });
+  root.querySelector('#btn-share-app').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(APK_URL);
+      status.textContent = 'Link copied. Paste it into a message.';
+    } catch {
+      status.textContent = APK_URL;
+    }
+  });
   root.querySelectorAll('[data-translit]').forEach((select) => {
     select.addEventListener('change', () => updateState((s) => {
       s.translit = { ...s.translit, [select.dataset.translit]: select.value };
