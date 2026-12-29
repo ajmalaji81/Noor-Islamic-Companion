@@ -222,6 +222,9 @@ function timeDiff(t1, t2) {
   return fixHour(t2 - t1);
 }
 
+// getHijriDate also copes with phones that lack the Islamic calendar
+const isRamadan = (date) => getHijriDate(date, 'UTC').startsWith('Ramadan ');
+
 /**
  * Computes prayer times (in decimal local hours, 0..24) for a place and date.
  */
@@ -237,7 +240,8 @@ export function computePrayerTimes({
 }) {
   const params = CALCULATION_METHODS[method] || CALCULATION_METHODS.MWL;
   const zoned = getZonedParts(date, timeZone);
-  const tzOffset = getTimeZoneOffsetHours(date, timeZone);
+  const localNoon = new Date(Date.UTC(zoned.year, zoned.month - 1, zoned.day, 12) - (lng / 15) * 3600000);
+  const tzOffset = getTimeZoneOffsetHours(localNoon, timeZone);
   const jDate = julianDay(zoned.year, zoned.month, zoned.day) - lng / (15 * 24);
 
   // Initial estimates in day-fraction
@@ -250,6 +254,9 @@ export function computePrayerTimes({
     maghrib: 18 / 24,
     isha: 19.5 / 24
   };
+
+  // Umm al-Qura sets Isha two hours after Maghrib in Ramadan, not one and a half
+  const ishaMinutes = method === 'Makkah' && isRamadan(localNoon) ? 120 : params.ishaMinutes;
 
   // Iterative solar refinement
   for (let i = 0; i < 2; i++) {
@@ -264,8 +271,8 @@ export function computePrayerTimes({
         ? sunAngleTime(jDate + times.maghrib, lat, params.maghrib, 'cw')
         : sunset;
     const isha =
-      params.ishaMinutes != null
-        ? sunset + params.ishaMinutes / 60
+      ishaMinutes != null
+        ? sunset + ishaMinutes / 60
         : sunAngleTime(jDate + times.isha, lat, params.isha, 'cw');
 
     times = {
@@ -302,10 +309,10 @@ export function computePrayerTimes({
   };
 
   local.fajr = adjustHighLat(local.fajr, local.sunrise, params.fajr, 'ccw');
-  if (params.ishaMinutes == null) {
+  if (ishaMinutes == null) {
     local.isha = adjustHighLat(local.isha, local.sunset, params.isha, 'cw');
   } else if (!Number.isNaN(local.maghrib)) {
-    local.isha = local.maghrib + params.ishaMinutes / 60;
+    local.isha = local.maghrib + ishaMinutes / 60;
   }
 
   // Apply manual minute offsets & normalize to [0, 24)

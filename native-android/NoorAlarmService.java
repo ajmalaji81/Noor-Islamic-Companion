@@ -3,6 +3,7 @@ package com.noor.islamiccompanion;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import androidx.core.content.ContextCompat;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -43,7 +44,7 @@ public class NoorAlarmService extends Service {
             NotificationChannel c = new NotificationChannel(channel, channel.equals(CHANNEL) ? say(context, "Prayer alarm", "தொழுகை அலாரம்") : say(context, "Prayer reminder", "தொழுகை நினைவூட்டல்"),
                 NotificationManager.IMPORTANCE_HIGH);
             if (channel.equals(CHANNEL)) c.setSound(null, null); // the adhan is the sound
-            context.getSystemService(NotificationManager.class).createNotificationChannel(c);
+            ContextCompat.getSystemService(context, NotificationManager.class).createNotificationChannel(c);
             builder = new Notification.Builder(context, channel);
         } else {
             builder = new Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH);
@@ -63,7 +64,7 @@ public class NoorAlarmService extends Service {
         try {
             Notification.Builder b = builder(context, "prayer-reminder", new JSONObject(json)).setAutoCancel(true);
             if (Build.VERSION.SDK_INT < 26) b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
-            context.getSystemService(NotificationManager.class).notify(AFTER, b.build());
+            ContextCompat.getSystemService(context, NotificationManager.class).notify(AFTER, b.build());
         } catch (Exception e) {
             // nothing more can be done
         }
@@ -146,7 +147,7 @@ public class NoorAlarmService extends Service {
         release();
         stopForeground(true);
         if (leaveNote) {
-            getSystemService(NotificationManager.class).notify(AFTER,
+            ContextCompat.getSystemService(this, NotificationManager.class).notify(AFTER,
                 builder(this, CHANNEL, entry).setAutoCancel(true).setOnlyAlertOnce(true).build());
         }
         NoorMediaPlugin.alarm(entry, false);

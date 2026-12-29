@@ -1,3 +1,5 @@
+import { canonicalZone, followsByDefault, hasMoved, methodAfterMove } from '../js/location.js';
+import { shouldOffer } from '../js/update.js';
 import { isNewer } from '../js/update.js';
 import { tamilTranslit } from '../js/translit-ta.js';
 import { buildWidgetData, buildAlarms } from '../js/widgets.js';
@@ -258,6 +260,35 @@ for (let n = 1; n <= 114; n++) {
 {
   assert.equal(isNewer('v1.10.0', '1.9.2'), true);
   assert.equal(isNewer('1.21.0', '1.21.0'), false);
+}
+
+// Prayer times follow the user, and a postponed update comes back
+{
+  const dubai = { lat: 25.2048, lng: 55.2708, timeZone: 'Asia/Dubai', source: 'gps' };
+  const london = { lat: 51.5074, lng: -0.1278 };
+  assert.equal(hasMoved(dubai, { lat: 25.21, lng: 55.272 }, 'Asia/Dubai'), false);
+  assert.equal(hasMoved(dubai, london, 'Europe/London'), true);
+  assert.equal(hasMoved({ ...dubai, source: 'city' }, dubai, 'Asia/Dubai'), true);
+  assert.notEqual(methodAfterMove('Dubai', dubai, london), 'Dubai');
+  assert.equal(methodAfterMove('Karachi', dubai, { lat: 25.3, lng: 55.4 }), 'Karachi');
+  assert.equal(canonicalZone('Asia/Calcutta'), 'Asia/Kolkata');
+  assert.equal(shouldOffer('2.0.0', null), true);
+  assert.equal(followsByDefault({ name: 'Chennai', source: 'city' }, 'Dubai'), false);
+  assert.equal(followsByDefault({ name: 'Dubai', source: 'city' }, 'Dubai'), true);
+  assert.equal(methodAfterMove('MWL', dubai, london, true), 'MWL');
+  // Makkah: Isha is 2 hours after Maghrib in Ramadan, 90 minutes otherwise
+  const gap = (day) => {
+    const t = computePrayerTimes({ lat: 21.4225, lng: 39.8262, timeZone: 'Asia/Riyadh', method: 'Makkah', date: new Date(day) });
+    return t.isha.totalMinutes - t.maghrib.totalMinutes;
+  };
+  assert.equal(gap('2027-02-20T09:00:00Z'), 120);
+  assert.equal(gap('2027-05-20T09:00:00Z'), 90);
+  // London, the night the clocks go forward: the same times at 00:30 as at noon
+  const spring = (at) => computePrayerTimes({ ...london, date: new Date(at), timeZone: 'Europe/London' }).fajr.formatted24;
+  assert.equal(spring('2027-03-28T00:30:00Z'), spring('2027-03-28T12:00:00Z'));
+  assert.equal(shouldOffer('2.0.0', { version: '2.0.0', at: 1000 }, 2000), false);
+  assert.equal(shouldOffer('2.0.0', { version: '2.0.0', at: 0 }, 86400000), true);
+  assert.equal(shouldOffer('2.0.1', { version: '2.0.0', at: 1000 }, 2000), true);
 }
 
 // 10. Learn Salah: order of the prayer and the figure's posture

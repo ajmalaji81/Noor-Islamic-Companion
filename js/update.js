@@ -15,6 +15,13 @@ export function isNewer(a, b) {
   return false;
 }
 
+const LATER_MS = 24 * 60 * 60 * 1000;
+
+/** "Later" silences that version for a day; a still newer one is offered at once. */
+export function shouldOffer(version, later, now = Date.now()) {
+  return !later || later.version !== version || now - later.at >= LATER_MS;
+}
+
 export async function checkForUpdate(fetchImpl = fetch) {
   try {
     const res = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
@@ -23,9 +30,9 @@ export async function checkForUpdate(fetchImpl = fetch) {
     if (!tag) throw new Error('no release');
     const version = tag.replace(/^v/i, '');
     return isNewer(version, APP_VERSION)
-      ? { download: true, message: `New version ${version} is available. Downloading… open the file to install it.` }
+      ? { download: true, version, message: `New version ${version} is available. Downloading… open the file to install it.` }
       : { message: `You have the latest version: ${APP_VERSION}.` };
   } catch {
-    return { message: 'Could not check. Connect to the internet and try again.' };
+    return { failed: true, message: 'Could not check. Connect to the internet and try again.' };
   }
 }

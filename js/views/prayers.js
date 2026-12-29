@@ -1,3 +1,4 @@
+import { lookupTimeZone, methodAfterMove } from '../location.js';
 import {
   CALCULATION_METHODS,
   PRAYER_ORDER,
@@ -133,6 +134,11 @@ export function renderPrayersView({ state, times, progress, zoned }) {
             <span class="source-pill">${escapeHtml(hijri)}</span>
           </div>
 
+          <label class="auto-location">
+            <input type="checkbox" id="auto-location-toggle" ${state.autoLocation ? 'checked' : ''} />
+            <span>Follow my location automatically</span>
+          </label>
+
           <div class="place-search-box">
             <input
               type="text"
@@ -205,7 +211,8 @@ export function renderPrayersView({ state, times, progress, zoned }) {
   `;
 }
 
-export function bindPrayersEvents({ root, state, updateState, detectGpsLocation, showToast }) {
+export function bindPrayersEvents({ root, state, updateState, detectGpsLocation, followLocation, showToast }) {
+  root.querySelector('#auto-location-toggle')?.addEventListener('change', (e) => followLocation(e.target.checked));
   const searchInput = root.querySelector('#city-search-input');
   const resultsEl = root.querySelector('#city-search-results');
 
@@ -226,31 +233,45 @@ export function bindPrayersEvents({ root, state, updateState, detectGpsLocation,
       .join('');
 
     resultsEl.querySelectorAll('[data-pick-city]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const chosen = matches[Number(btn.dataset.pickCity)];
-        applyCity(chosen);
-      });
+      btn.addEventListener('click', () => applyCity(matches[Number(btn.dataset.pickCity)]));
     });
   };
 
-  const applyCity = (city) => {
+  const applyCity = async (picked) => {
+    let city = picked;
+    let estimated = false;
+    // a searched place needs its real time zone, also when tapped again in Quick Places
+    if (city.source === 'search' && !city.zoneChecked) {
+      const zone = await lookupTimeZone(city.lat, city.lng);
+      if (zone) city = { ...city, timeZone: zone, zoneChecked: true };
+      else estimated = true;
+    }
     updateState((s) => {
+      s.autoLocation = false; // a place picked by hand stays put
+      s.askFollow = false;
+      const from = s.location;
       s.location = {
         name: city.name,
         country: city.country || '',
         lat: Number(city.lat),
         lng: Number(city.lng),
         timeZone: city.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-        source: city.source || 'city'
+        source: city.source || 'city',
+        zoneChecked: city.zoneChecked
       };
-      if (city.method && CALCULATION_METHODS[city.method]) {
-        s.prayerSettings.method = city.method;
+      // search results carry no method of their own: take it from the nearest known city
+      if (!s.prayerSettings.methodChosen) {
+        s.prayerSettings.method = CALCULATION_METHODS[city.method]
+          ? city.method
+          : methodAfterMove(s.prayerSettings.method, from, s.location);
       }
-      if (!s.savedPlaces.some((p) => p.name === s.location.name)) {
-        s.savedPlaces = [s.location, ...s.savedPlaces].slice(0, 8);
-      }
+      const known = s.savedPlaces.findIndex((p) => p.name === s.location.name);
+      if (known < 0) s.savedPlaces = [s.location, ...s.savedPlaces].slice(0, 8);
+      else s.savedPlaces[known] = s.location;
     });
-    showToast(`Switched place to ${city.name}. Prayer times & alarms updated.`);
+    showToast(estimated
+      ? `Switched to ${city.name}. Its time zone is estimated; connect to the internet to check it.`
+      : `Switched place to ${city.name}. Prayer times & alarms updated.`);
   };
 
   if (searchInput) {
@@ -347,7 +368,7 @@ export function bindPrayersEvents({ root, state, updateState, detectGpsLocation,
   });
 
   root.querySelector('#calc-method-select')?.addEventListener('change', (e) => {
-    updateState((s) => { s.prayerSettings.method = e.target.value; });
+    updateState((s) => { s.prayerSettings.method = e.target.value; s.prayerSettings.methodChosen = true; });
   });
 
   root.querySelector('#asr-method-select')?.addEventListener('change', (e) => {

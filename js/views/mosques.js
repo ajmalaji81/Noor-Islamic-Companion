@@ -200,6 +200,12 @@ let locating = false;
 let askedHere = false;
 const placeFor = (state) => here || state.location;
 
+/** The user has travelled: the remembered position is no longer where they are. */
+export function forgetHere() {
+  here = null;
+  askedHere = false;
+}
+
 function findHere(rerender, force = false) {
   if (!navigator.geolocation || locating || (askedHere && !force)) return;
   askedHere = true;

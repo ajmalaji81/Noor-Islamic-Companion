@@ -1809,6 +1809,9 @@ a {
   margin-top: 20px;
 }
 
+.auto-location { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-weight: 600; }
+#app-prompt h2 { margin-bottom: 8px; }
+
 .app-toast {
   position: fixed;
   bottom: 24px;

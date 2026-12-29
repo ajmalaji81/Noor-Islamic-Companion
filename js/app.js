@@ -1,3 +1,7 @@
+import { MOVE_KM, canonicalZone, distanceKm, followsByDefault, hasMoved, lookupTimeZone, methodAfterMove, nearestCity } from './location.js';
+import { forgetHere } from './views/mosques.js';
+import { APK_URL, checkForUpdate, shouldOffer } from './update.js';
+import { APP_VERSION } from './version.js';
 import { initLanguage } from './i18n.js';
 import {
   computePrayerTimes,
@@ -37,7 +41,7 @@ const NAV_ITEMS = [
 ];
 
 function createDefaultState() {
-  const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Dubai';
+  const browserTz = canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Dubai');
   const matchedCity =
     WORLD_CITIES.find((c) => c.timeZone === browserTz) ||
     WORLD_CITIES.find((c) => c.name === 'Dubai') ||
@@ -75,6 +79,7 @@ function createDefaultState() {
     companion: 'girl',
     activeView: 'home',
     location: defaultPlace,
+    autoLocation: true,
     savedPlaces: savedDefaults,
     prayerSettings: {
       method: matchedCity.method || 'MWL',
@@ -134,6 +139,8 @@ function loadState() {
     return {
       ...base,
       ...parsed,
+      autoLocation: parsed.autoLocation ?? followsByDefault(parsed.location, base.location.name),
+      askFollow: parsed.askFollow ?? (parsed.autoLocation === undefined && !followsByDefault(parsed.location, base.location.name)),
       location: { ...base.location, ...(parsed.location || {}) },
       prayerSettings: {
         ...base.prayerSettings,
@@ -308,6 +315,15 @@ window.noorBack = () => {
     document.getElementById('btn-alarm-dismiss')?.click();
     return true;
   }
+  if (prompt) {
+    closePrompt(false);
+    return true;
+  }
+  const share = document.getElementById('wa-share-modal');
+  if (share) {
+    share.click();
+    return true;
+  }
   // an open surah or dua goes back to its list
   const up = document.querySelector('#btn-surah-back, #btn-dua-back');
   if (up) {
@@ -329,57 +345,214 @@ window.noorOpenPlaying = () => {
   openPlayingSurah();
 };
 
+// Puts a GPS fix into the state. Coordinates go in at once; the street-map name follows.
+async function applyFix(lat, lng, { announce = false } = {}) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || state.location.timeZone;
+  const fix = { lat, lng };
+  // a city picked while the phone was still looking wins
+  if (!state.autoLocation || (!announce && !hasMoved(state.location, fix, tz))) return;
+
+  const { city, km } = nearestCity(fix);
+  const before = state.location;
+  state.prayerSettings.method = methodAfterMove(state.prayerSettings.method, before, fix, state.prayerSettings.methodChosen);
+  if (distanceKm(before, fix) >= MOVE_KM) forgetHere();
+  state.location = {
+    name: km < 35 ? city.name : `GPS (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`,
+    country: km < 35 ? city.country : '',
+    lat,
+    lng,
+    timeZone: tz,
+    source: 'gps'
+  };
+  const applied = state.location;
+  refreshForLocation();
+  if (announce || distanceKm(before, fix) >= MOVE_KM) showToast(`Location updated to ${applied.name}`);
+
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout?.(8000)
+    });
+    const addr = res.ok ? (await res.json()).address || {} : {};
+    const name = addr.city || addr.town || addr.village || addr.suburb;
+    // the user may have picked another place while we were asking
+    if (name && state.location === applied) {
+      applied.name = name;
+      applied.country = addr.country || applied.country;
+      refreshForLocation();
+    }
+  } catch {
+    // offline: the nearest city or the coordinates stay
+  }
+}
+
+// An automatic change must not wipe what the user is typing or reading
+function refreshForLocation() {
+  saveState();
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  const searching = document.getElementById('city-search-results')?.childElementCount;
+  if (['home', 'qibla', 'settings', 'mosques'].includes(state.activeView) && !typing && !searching) renderApp();
+  else updateTopbarPlace();
+}
+
+function updateTopbarPlace() {
+  const placeEl = document.getElementById('topbar-place');
+  if (placeEl) placeEl.textContent = `${state.location.name}${state.location.country ? `, ${state.location.country}` : ''}`;
+}
+
 function detectGpsLocation() {
   if (!navigator.geolocation) {
     showToast('Geolocation is not supported by this browser');
     return;
   }
+  state.autoLocation = true;
+  state.askFollow = false;
+  saveState();
+  renderApp();
   showToast('Detecting your GPS location...');
   navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || state.location.timeZone;
-
-      let nearest = WORLD_CITIES[0];
-      let bestKm = Infinity;
-      for (const c of WORLD_CITIES) {
-        const d = haversineKm(lat, lng, c.lat, c.lng);
-        if (d < bestKm) {
-          bestKm = d;
-          nearest = c;
-        }
-      }
-
-      let name = bestKm < 35 ? nearest.name : `GPS (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`;
-      let country = bestKm < 35 ? nearest.country : '';
-
-      // Try reverse geocoding when online
-      try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
-          { headers: { Accept: 'application/json' } }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const addr = data.address || {};
-          name = addr.city || addr.town || addr.village || addr.suburb || name;
-          country = addr.country || country;
-        }
-      } catch {
-        // Offline fallback keeps nearest city / coordinates
-      }
-
-      updateState((s) => {
-        s.location = { name, country, lat, lng, timeZone: tz, source: 'gps' };
-      });
-      showToast(`Location updated to ${name}`);
-    },
+    (pos) => applyFix(pos.coords.latitude, pos.coords.longitude, { announce: true }),
     (err) => {
       showToast(err.code === 1 ? 'Location permission denied — select a city manually' : 'Unable to determine GPS location');
+      if (err.code !== 1) offerLocationSettings(true);
     },
-    { enableHighAccuracy: true, timeout: 10000 }
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
+}
+
+let lastLocate = 0;
+
+// On opening the app and coming back to it: follow the user without being asked
+async function autoLocate() {
+  if (!state.autoLocation || !navigator.geolocation || Date.now() - lastLocate < 5 * 60 * 1000) return;
+  lastLocate = Date.now();
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  if (native?.locationStatus) {
+    try {
+      let status = await native.locationStatus();
+      if (!status.granted) {
+        // Android asks once; wait for the answer
+        const { asked } = await native.askPermissions();
+        for (let i = 0; asked && i < 60 && !status.granted; i++) {
+          await new Promise((done) => setTimeout(done, 1000));
+          status = await native.locationStatus();
+        }
+      }
+      if (!status.granted) return;
+      if (!state.autoLocation) return;
+      if (!status.enabled) {
+        lastLocate = 0; // look again when the user comes back from settings
+        offerLocationSettings();
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+  if (!state.autoLocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => applyFix(pos.coords.latitude, pos.coords.longitude),
+    () => { lastLocate = 0; },
+    { enableHighAccuracy: false, timeout: 30000, maximumAge: 5 * 60 * 1000 }
+  );
+}
+
+async function offerLocationSettings(force = false) {
+  const native = globalThis.Capacitor?.Plugins?.NoorMedia;
+  if (!native?.openLocationSettings) return;
+  // a slow GPS indoors is not the same as location being switched off
+  if ((await native.locationStatus?.().catch(() => null))?.enabled) return;
+  const last = Number(localStorage.getItem('noor_location_prompt') || 0);
+  if (!force && Date.now() - last < 24 * 60 * 60 * 1000) return;
+  showPrompt({
+    title: 'Turn on location',
+    text: 'Your phone’s location is off. Turn it on so prayer times follow where you are.',
+    ok: 'Open location settings',
+    onOk: () => {
+      localStorage.setItem('noor_location_prompt', String(Date.now()));
+      lastLocate = 0;
+      native.openLocationSettings({}).catch(() => {});
+    },
+    onLater: () => localStorage.setItem('noor_location_prompt', String(Date.now()))
+  });
+}
+
+// One popup for questions that can wait; it never covers another one or a ringing alarm
+let prompt = null;
+
+function showPrompt({ title, text, ok, onOk, onLater }) {
+  const el = document.getElementById('app-prompt');
+  if (!el || prompt || document.getElementById('alarm-modal')?.classList.contains('is-open')) return false;
+  prompt = { onOk, onLater };
+  el.querySelector('#app-prompt-title').textContent = title;
+  el.querySelector('#app-prompt-text').textContent = text;
+  el.querySelector('#app-prompt-ok').textContent = ok;
+  el.classList.add('is-open');
+  return true;
+}
+
+function closePrompt(accepted) {
+  document.getElementById('app-prompt')?.classList.remove('is-open');
+  const current = prompt;
+  prompt = null;
+  if (accepted) current?.onOk?.();
+  else current?.onLater?.();
+}
+
+function offerFollow() {
+  if (!state.askFollow) return;
+  const answered = () => { state.askFollow = false; saveState(); };
+  showPrompt({
+    title: 'Follow your location?',
+    text: `Prayer times are set to ${state.location.name}. They can follow where you are instead.`,
+    ok: 'Follow my location',
+    onOk: () => {
+      answered();
+      detectGpsLocation();
+    },
+    onLater: answered
+  });
+}
+
+// Places found by searching in an older version may carry a neighbour's time zone
+async function repairSearchedZone() {
+  const place = state.location;
+  if (place.source !== 'search' || place.zoneChecked) return;
+  const zone = await lookupTimeZone(place.lat, place.lng);
+  if (!zone || state.location !== place) return;
+  place.timeZone = zone;
+  place.zoneChecked = true;
+  state.savedPlaces = state.savedPlaces.map((p) => (p.name === place.name ? { ...place } : p));
+  refreshForLocation();
+}
+
+let lastUpdateCheck = 0;
+
+// The Android app looks for a newer release and offers it
+async function offerUpdate() {
+  if (!window.Capacitor?.isNativePlatform?.() || Date.now() - lastUpdateCheck < 60 * 60 * 1000) return;
+  lastUpdateCheck = Date.now();
+  const result = await checkForUpdate();
+  if (result.failed) lastUpdateCheck = 0;
+  if (!result.download) return;
+  let later = null;
+  try {
+    later = JSON.parse(localStorage.getItem('noor_update_later'));
+  } catch {
+    // never postponed
+  }
+  if (!shouldOffer(result.version, later)) return;
+  const shown = showPrompt({
+    title: 'New version available',
+    text: `Version ${result.version} is ready to download. You have ${APP_VERSION}.`,
+    ok: 'Download now',
+    onOk: () => {
+      showToast('Downloading… open the file to install it.');
+      window.location.assign(APK_URL);
+    },
+    onLater: () => localStorage.setItem('noor_update_later', JSON.stringify({ version: result.version, at: Date.now() }))
+  });
+  if (!shown) lastUpdateCheck = 0;
 }
 
 function getComputedSnapshot() {
@@ -474,6 +647,10 @@ function renderApp() {
     updateState,
     rerender: renderApp,
     detectGpsLocation,
+    followLocation: (on) => {
+      updateState((s) => { s.autoLocation = on; });
+      if (on) detectGpsLocation();
+    },
     showToast
   };
 
@@ -654,12 +831,20 @@ function init() {
     showToast('Prayer alarm snoozed for 5 minutes');
   });
 
+  document.getElementById('app-prompt-ok')?.addEventListener('click', () => closePrompt(true));
+  document.getElementById('app-prompt-later')?.addEventListener('click', () => closePrompt(false));
+
   renderApp();
   playViewEnter();
+  offerFollow();
+  repairSearchedZone();
+  autoLocate().finally(offerUpdate);
   syncWidgets();
   watchAlarms();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncWidgets();
+    if (document.visibilityState !== 'visible') return;
+    syncWidgets();
+    autoLocate().finally(offerUpdate);
   });
   setInterval(tickEverySecond, 1000);
 

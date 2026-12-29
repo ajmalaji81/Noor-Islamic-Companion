@@ -7,6 +7,10 @@ import android.content.Intent;
 import android.app.AlarmManager;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.location.LocationManager;
+import androidx.core.location.LocationManagerCompat;
+import java.util.ArrayList;
+import java.util.List;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.app.ActivityCompat;
@@ -121,6 +125,51 @@ public class NoorMediaPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 26 && manager.isRequestPinAppWidgetSupported()
                 && manager.requestPinAppWidget(new ComponentName(getContext(), type), null, null)) call.resolve();
         else call.reject("not-supported");
+    }
+
+    @PluginMethod
+    public void locationStatus(PluginCall call) {
+        JSObject status = new JSObject();
+        status.put("granted", granted("android.permission.ACCESS_COARSE_LOCATION") || granted("android.permission.ACCESS_FINE_LOCATION"));
+        LocationManager manager = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+        status.put("enabled", manager != null && LocationManagerCompat.isLocationEnabled(manager));
+        call.resolve(status);
+    }
+
+    /**
+     * Asks for location once, together with notifications: two separate requests
+     * at the same moment would make Android drop one of them.
+     */
+    @PluginMethod
+    public void askPermissions(PluginCall call) {
+        JSObject result = new JSObject();
+        boolean asked = NoorAlarmReceiver.prefs(getContext()).getBoolean("askedLocation", false);
+        result.put("asked", !asked);
+        if (!asked) {
+            List<String> wanted = new ArrayList<>();
+            wanted.add("android.permission.ACCESS_FINE_LOCATION");
+            wanted.add("android.permission.ACCESS_COARSE_LOCATION");
+            if (Build.VERSION.SDK_INT >= 33 && !granted("android.permission.POST_NOTIFICATIONS")) {
+                wanted.add("android.permission.POST_NOTIFICATIONS");
+            }
+            NoorAlarmReceiver.prefs(getContext()).edit().putBoolean("askedLocation", true).putBoolean("asked", true).apply();
+            ActivityCompat.requestPermissions(getActivity(), wanted.toArray(new String[0]), 78);
+        }
+        call.resolve(result);
+    }
+
+    private boolean granted(String permission) {
+        return ActivityCompat.checkSelfPermission(getContext(), permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @PluginMethod
+    public void openLocationSettings(PluginCall call) {
+        try {
+            getContext().startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
     }
 
     /** The month's alarms; Android rings them even when the app is closed. */

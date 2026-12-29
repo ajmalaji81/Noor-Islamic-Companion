@@ -21,7 +21,10 @@ public class NoorAlarmReceiver extends BroadcastReceiver {
 
     /** Sets the one alarm that is due next: from the month's list, or a snooze or test. */
     static synchronized void schedule(Context context) {
-        long after = Math.max(System.currentTimeMillis(), prefs(context).getLong("fired", 0));
+        long now = System.currentTimeMillis();
+        long fired = prefs(context).getLong("fired", 0);
+        // a "fired" time far ahead means the clock was wrong and has been put right
+        long after = fired > now + 3600000 ? now : Math.max(now, fired);
         JSONObject next = null;
         try {
             JSONArray list = new JSONArray(prefs(context).getString("list", "[]"));

@@ -31,7 +31,7 @@ function buzz(completed, onUnsupported) {
 }
 
 /** One tap, from the app's circle or the home screen widget. Returns true when it completes a set. */
-export function applyTasbihTap(t, todayKey = new Date().toISOString().slice(0, 10)) {
+export function applyTasbihTap(t, todayKey = new Date().toLocaleDateString('en-CA')) {
   const target = t.activePresetId === 'fatimah' ? 100 : t.target;
   const next = t.count + 1;
   const completed = target > 0 && next >= target;
@@ -142,7 +142,7 @@ export function renderTasbihView({ state }) {
             ${
               !isFatimah
                 ? `<select id="tasbih-target-select" class="input-control compact">
-                    ${[33, 99, 100, 1000, 0]
+                    ${[33, 34, 99, 100, 1000, 0]
                       .map(
                         (goal) =>
                           `<option value="${goal}" ${t.target === goal ? 'selected' : ''}>${goal === 0 ? 'No Limit (∞)' : `Goal: ${goal}`}</option>`

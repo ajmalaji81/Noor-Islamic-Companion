@@ -18,21 +18,25 @@ export function buildWidgetData(state, now = new Date(), days = 30) {
   const today = getZonedParts(now, timeZone);
   const prayers = [];
   const calendar = [];
-  for (let i = 0; i < days; i++) {
+  for (let i = -1; i < days; i++) {
     const noon = new Date(Date.UTC(today.year, today.month - 1, today.day + i, 12));
+    // local noon: 12:00 UTC is already tomorrow in New Zealand
+    const local = new Date(noon.getTime() - (lng / 15) * 3600000);
     const [y, m, d] = [noon.getUTCFullYear(), noon.getUTCMonth() + 1, noon.getUTCDate()];
-    const times = computePrayerTimes({ lat, lng, date: noon, timeZone, ...state.prayerSettings });
-    const offset = getTimeZoneOffsetHours(noon, timeZone);
+    const times = computePrayerTimes({ lat, lng, date: local, timeZone, ...state.prayerSettings });
+    const offset = getTimeZoneOffsetHours(local, timeZone);
     for (const key of PRAYERS) {
       const t = times[key];
       if (!t) continue;
       const at = Date.UTC(y, m - 1, d + (t.afterMidnight ? 1 : 0), t.hour, t.minute) - offset * 3600000;
+      if (i < 0 && at <= now.getTime()) continue;
       prayers.push({ at, day: dayKey(y, m, d), name: tr(t.label), time: tr(t.formatted12) });
     }
+    if (i < 0) continue;
     const quote = getQuoteOfTheDay(new Date(y, m - 1, d));
     calendar.push({
       day: dayKey(y, m, d),
-      hijri: tr(getHijriDate(noon, timeZone)),
+      hijri: tr(getHijriDate(local, timeZone)),
       arabic: quote.arabic || '',
       text: tr(quote.text),
       source: tr(quote.source)
@@ -59,10 +63,12 @@ export function buildAlarms(state, now = new Date(), days = 30) {
   const pre = Number(alarms.preReminderMinutes || 0);
   const use24 = state.prayerSettings.timeFormat === '24';
   const list = [];
-  for (let i = 0; i < days; i++) {
+  for (let i = -1; i < days; i++) {
     const noon = new Date(Date.UTC(today.year, today.month - 1, today.day + i, 12));
-    const times = computePrayerTimes({ lat, lng, date: noon, timeZone, ...state.prayerSettings });
-    const offset = getTimeZoneOffsetHours(noon, timeZone);
+    // local noon: 12:00 UTC is already tomorrow in New Zealand
+    const local = new Date(noon.getTime() - (lng / 15) * 3600000);
+    const times = computePrayerTimes({ lat, lng, date: local, timeZone, ...state.prayerSettings });
+    const offset = getTimeZoneOffsetHours(local, timeZone);
     for (const [key, on] of Object.entries(alarms.prayers || {})) {
       const t = times[key];
       if (!on || !t) continue;
