@@ -1,6 +1,6 @@
 {
   "name": "noor-islamic-app",
-  "version": "1.24.0",
+  "version": "1.24.1",
   "description": "Noor — Comprehensive Islamic Companion App (Prayer Times & Alarms, Qibla, Quran Arabic & English, Rakat Guide, Duas, Tasbih, Daily Quotes, Mosques Nearby)",
   "type": "module",
   "scripts": {

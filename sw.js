@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-app-v63';
+const CACHE_NAME = 'noor-app-v64';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

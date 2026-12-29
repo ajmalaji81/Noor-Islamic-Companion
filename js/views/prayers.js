@@ -1,4 +1,4 @@
-import { lookupTimeZone, methodAfterMove } from '../location.js';
+import { lookupTimeZone, methodAfterMove, nearestCity } from '../location.js';
 import {
   CALCULATION_METHODS,
   PRAYER_ORDER,
@@ -169,17 +169,30 @@ export function renderPrayersView({ state, times, progress, zoned }) {
 
           <div class="settings-grid">
             <label class="field">
+              <span>Time Format</span>
+              <select id="time-format-select" class="input-control">
+                <option value="12" ${use12 ? 'selected' : ''}>12-Hour (AM / PM)</option>
+                <option value="24" ${!use12 ? 'selected' : ''}>24-Hour</option>
+              </select>
+            </label>
+          </div>
+
+          <details class="advanced-fold" id="advanced-prayer" ${advancedOpen ? 'open' : ''}>
+            <summary>Advanced prayer settings</summary>
+            <p class="muted-text">Change these only if the times differ from your local mosque.</p>
+            <div class="settings-grid">
+            <label class="field">
               <span>Calculation Method</span>
               <select id="calc-method-select" class="input-control">
+                <option value="auto" ${state.prayerSettings.methodChosen ? '' : 'selected'}>Automatic (recommended): ${escapeHtml((CALCULATION_METHODS[autoMethod(state)] || CALCULATION_METHODS.MWL).name)}</option>
                 ${Object.entries(CALCULATION_METHODS)
                   .map(
                     ([key, m]) =>
-                      `<option value="${key}" ${state.prayerSettings.method === key ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+                      `<option value="${key}" ${state.prayerSettings.methodChosen && state.prayerSettings.method === key ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
                   )
                   .join('')}
               </select>
             </label>
-
             <label class="field">
               <span>Asr Juristic Method</span>
               <select id="asr-method-select" class="input-control">
@@ -187,15 +200,6 @@ export function renderPrayersView({ state, times, progress, zoned }) {
                 <option value="Hanafi" ${state.prayerSettings.asrMethod === 'Hanafi' ? 'selected' : ''}>Hanafi</option>
               </select>
             </label>
-
-            <label class="field">
-              <span>Time Format</span>
-              <select id="time-format-select" class="input-control">
-                <option value="12" ${use12 ? 'selected' : ''}>12-Hour (AM / PM)</option>
-                <option value="24" ${!use12 ? 'selected' : ''}>24-Hour</option>
-              </select>
-            </label>
-
             <label class="field">
               <span>High Latitude Rule</span>
               <select id="high-lat-select" class="input-control">
@@ -204,15 +208,23 @@ export function renderPrayersView({ state, times, progress, zoned }) {
                 <option value="AngleBased" ${state.prayerSettings.highLatRule === 'AngleBased' ? 'selected' : ''}>Angle Based</option>
               </select>
             </label>
-          </div>
+            </div>
+          </details>
         </section>
       </div>
     </div>
   `;
 }
 
+let advancedOpen = false;
+
+// while the user has not picked a method, the one in use is the automatic one
+const autoMethod = (state) =>
+  state.prayerSettings.methodChosen ? nearestCity(state.location).city.method : state.prayerSettings.method;
+
 export function bindPrayersEvents({ root, state, updateState, detectGpsLocation, followLocation, showToast }) {
   root.querySelector('#auto-location-toggle')?.addEventListener('change', (e) => followLocation(e.target.checked));
+  root.querySelector('#advanced-prayer')?.addEventListener('toggle', (e) => { advancedOpen = e.target.open; });
   const searchInput = root.querySelector('#city-search-input');
   const resultsEl = root.querySelector('#city-search-results');
 
@@ -368,7 +380,11 @@ export function bindPrayersEvents({ root, state, updateState, detectGpsLocation,
   });
 
   root.querySelector('#calc-method-select')?.addEventListener('change', (e) => {
-    updateState((s) => { s.prayerSettings.method = e.target.value; s.prayerSettings.methodChosen = true; });
+    updateState((s) => {
+      const auto = e.target.value === 'auto';
+      s.prayerSettings.method = auto ? nearestCity(s.location).city.method || 'MWL' : e.target.value;
+      s.prayerSettings.methodChosen = !auto;
+    });
   });
 
   root.querySelector('#asr-method-select')?.addEventListener('change', (e) => {

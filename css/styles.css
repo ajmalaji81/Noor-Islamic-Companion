@@ -1812,6 +1812,10 @@ a {
 .auto-location { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-weight: 600; }
 #app-prompt h2 { margin-bottom: 8px; }
 
+.advanced-fold { margin-top: 14px; }
+.advanced-fold > summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.advanced-fold > p { margin-bottom: 10px; }
+
 .app-toast {
   position: fixed;
   bottom: 24px;

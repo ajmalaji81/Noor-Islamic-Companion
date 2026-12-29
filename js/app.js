@@ -145,6 +145,9 @@ function loadState() {
       prayerSettings: {
         ...base.prayerSettings,
         ...(parsed.prayerSettings || {}),
+        methodChosen: parsed.prayerSettings?.methodChosen ??
+          Boolean(parsed.prayerSettings?.method && parsed.location?.lat != null &&
+            parsed.prayerSettings.method !== nearestCity(parsed.location).city.method),
         offsets: { ...base.prayerSettings.offsets, ...(parsed.prayerSettings?.offsets || {}) }
       },
       alarms: {
