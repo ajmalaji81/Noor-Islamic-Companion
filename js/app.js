@@ -78,6 +78,7 @@ function createDefaultState() {
     theme: 'light',
     companion: 'girl',
     activeView: 'home',
+    qiblaMode: 'basic', // or 'camera' for the 3D view
     location: defaultPlace,
     autoLocation: true,
     savedPlaces: savedDefaults,

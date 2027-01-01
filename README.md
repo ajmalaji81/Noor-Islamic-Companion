@@ -4,7 +4,7 @@ A responsive, offline-first Islamic companion Progressive Web App (PWA) built wi
 
 ## Features
 - **Prayer Times & Place-Based Prayer Alarms:** Offline astronomical calculation for any city or GPS location, 8 calculation methods, Standard/Hanafi Asr, and Adhan Short / Adhan Long alarm audio with snooze & notifications.
-- **Qibla Compass:** Great-circle bearing & distance to the Kaaba with live mobile orientation sensor and desktop calibration slider.
+- **Qibla Compass:** Great-circle bearing & distance to the Kaaba with live compass, vibration when facing the Qibla, and a switchable 3D camera view that draws a line towards the Kaaba.
 - **The Noble Quran:** All 114 Surahs with Arabic Uthmani text and sub-down English translation, audio recitation with smooth word-by-word color tracking (customizable text-only or box style & colors), bookmarks, and offline caching.
 - **Rakat Guide:** Daily & special prayers breakdown plus an interactive step-by-step Rakat walkthrough.
 - **Authentic Duas:** Categorized supplications with Arabic, transliteration, English translation, search, and favorites.

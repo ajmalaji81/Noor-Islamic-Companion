@@ -22,7 +22,7 @@ function getFatimahStage(count) {
 }
 
 /** One buzz per tap, two when a set is complete */
-function buzz(completed, onUnsupported) {
+export function buzz(completed, onUnsupported) {
   const native = globalThis.Capacitor?.Plugins?.NoorMedia;
   const ms = completed ? 150 : 60;
   if (native?.vibrate) native.vibrate({ ms, times: completed ? 2 : 1 }).catch(() => onUnsupported?.());

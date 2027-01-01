@@ -13,6 +13,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -123,8 +124,10 @@ public class WidgetCompassService extends Service implements SensorEventListener
     private void buzz() {
         Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         if (vibrator == null || !vibrator.hasVibrator()) return;
-        if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
-        else vibrator.vibrate(80);
+        // without a usage, Android drops vibrations asked for while the app is not on screen
+        AudioAttributes usage = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+        if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createOneShot(150, VibrationEffect.DEFAULT_AMPLITUDE), usage);
+        else vibrator.vibrate(150, usage);
     }
 
     private void finish() {

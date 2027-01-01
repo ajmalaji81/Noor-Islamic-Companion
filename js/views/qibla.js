@@ -1,5 +1,7 @@
 import { KAABA_COORDS, getQiblaInfo } from '../prayer-calc.js';
 import { escapeHtml } from './home.js';
+import { buzz } from './tasbih.js';
+import { createQiblaScene, orientationQuaternion, lookHeading } from '../qibla-ar.js';
 
 let activeDeviceHeading = null;
 let smoothedHeading = null;
@@ -12,6 +14,32 @@ let absListener = null;
 let relListener = null;
 let compassRafId = null;
 let wasAligned = false;
+let declination = 0; // the phone's compass points to magnetic north; the Qibla is measured from true north
+// 3D camera view
+let orientation = null; // latest north-referenced alpha, beta, gamma
+let cameraStream = null;
+let cameraRequest = 0; // raised to drop a camera that opens after the view was left
+let cameraPending = false;
+let resumeCamera = null;
+let arScene = null;
+
+function stopCamera() {
+  cameraStream?.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+}
+
+function disposeScene() {
+  arScene?.dispose();
+  arScene = null;
+}
+
+// the camera is not left on while the app is in the background
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopCamera();
+    else resumeCamera?.();
+  });
+}
 
 export function cleanupQiblaSensors() {
   if (typeof window !== 'undefined') {
@@ -22,6 +50,12 @@ export function cleanupQiblaSensors() {
   relListener = null;
   sensorActive = false;
   activeDeviceHeading = null;
+  orientation = null;
+  cameraRequest += 1;
+  cameraPending = false;
+  resumeCamera = null;
+  stopCamera();
+  disposeScene();
   smoothedHeading = null;
   continuousDialRotation = null;
   wasAligned = false;
@@ -42,14 +76,16 @@ function shortestAngleDiff(fromDeg, toDeg) {
 }
 
 export function renderQiblaView({ state }) {
+  const camera = state.qiblaMode === 'camera';
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
   const live = activeDeviceHeading !== null;
   const heading = live ? activeDeviceHeading : 0;
   const relativeAngle = normalizeDeg(qibla.bearing - heading);
   const diffFromZero = relativeAngle > 180 ? 360 - relativeAngle : relativeAngle;
-  const isAligned = live && diffFromZero <= 5;
+  // the camera view works out its own heading, on the next frame
+  const isAligned = !camera && live && diffFromZero <= 5;
   const dialRot = continuousDialRotation !== null ? continuousDialRotation : -heading;
-  const statusText = !live
+  const statusText = !live || camera
     ? waitingText(qibla)
     : isAligned
       ? '✓ Facing Qibla Direction'
@@ -74,6 +110,18 @@ export function renderQiblaView({ state }) {
             ${statusText}
           </div>
 
+          <div class="segmented" role="group" aria-label="Qibla view">
+            <button type="button" data-qibla-mode="basic" class="${camera ? '' : 'is-active'}" aria-pressed="${!camera}">Basic Compass</button>
+            <button type="button" data-qibla-mode="camera" class="${camera ? 'is-active' : ''}" aria-pressed="${camera}">3D Camera</button>
+          </div>
+
+          ${camera ? `
+          <div class="qibla-ar">
+            <video id="qibla-video" autoplay muted playsinline></video>
+            <canvas id="qibla-ar-canvas"></canvas>
+          </div>
+          <small class="muted-label">Hold your phone upright and follow the line. Nothing is recorded.</small>
+          ` : `
           <div class="compass-stage">
             <svg viewBox="0 0 320 320" class="compass-svg" aria-label="Qibla Compass">
               <defs>
@@ -108,6 +156,7 @@ export function renderQiblaView({ state }) {
               <circle cx="160" cy="160" r="8" fill="#0f5c4d" stroke="#ffffff" stroke-width="2" />
             </svg>
           </div>
+          `}
         </section>
 
         <section class="card">
@@ -138,7 +187,7 @@ export function renderQiblaView({ state }) {
           <div class="divider"></div>
           <h4>How to Use Accurately</h4>
           <ul class="clean-list">
-            <li>Keep your phone flat and away from strong magnets or metal cases when using live compass sensors.</li>
+            <li>${camera ? 'Keep away from strong magnets or metal cases, as they turn the line the wrong way.' : 'Keep your phone flat and away from strong magnets or metal cases when using live compass sensors.'}</li>
             <li>Without a compass sensor, find North and turn clockwise to <strong>${qibla.bearing}° (${qibla.cardinal})</strong>.</li>
             <li>Changing your place in <strong>Prayer Times</strong> automatically updates the Qibla bearing and distance.</li>
           </ul>
@@ -148,12 +197,31 @@ export function renderQiblaView({ state }) {
   `;
 }
 
-export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rerender }) {
+export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rerender, updateState }) {
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
   const dial = root.querySelector('#compass-dial');
   const statusEl = root.querySelector('#qibla-align-status');
 
   let lastStatusText = '';
+  const camera = state.qiblaMode === 'camera';
+  const video = root.querySelector('#qibla-video');
+  const canvas = root.querySelector('#qibla-ar-canvas');
+  let target = null;
+  let view = null; // smoothed camera direction
+  let THREE = null;
+  disposeScene(); // its canvas belonged to the last render
+
+  // only the Android app can work this out; a browser keeps the magnetic reading
+  globalThis.Capacitor?.Plugins?.NoorMedia?.declination?.({ lat: state.location.lat, lng: state.location.lng })
+    .then(({ degrees }) => { declination = degrees; })
+    .catch(() => {});
+
+  const setStatus = (text, aligned) => {
+    if (!statusEl || text === lastStatusText) return;
+    lastStatusText = text;
+    statusEl.classList.toggle('is-aligned', aligned);
+    statusEl.textContent = text;
+  };
 
   const applyDialAndText = (headingDeg, instant = false) => {
     const h = normalizeDeg(headingDeg);
@@ -173,28 +241,43 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
     const diff = relative > 180 ? 360 - relative : relative;
 
     // Hysteresis prevents rapid flicker when hovering near +-5 degrees
-    if (!wasAligned && diff <= 5) wasAligned = true;
-    else if (wasAligned && diff > 7) wasAligned = false;
+    if (!wasAligned && diff <= 5) {
+      wasAligned = true;
+      buzz(true);
+    } else if (wasAligned && diff > 7) wasAligned = false;
 
     const statusText = wasAligned
       ? '✓ Facing Qibla Direction'
       : `Turn ${relative <= 180 ? 'Right' : 'Left'} ${Math.round(diff)}° toward Qibla`;
 
-    if (statusEl && statusText !== lastStatusText) {
-      lastStatusText = statusText;
-      statusEl.classList.toggle('is-aligned', wasAligned);
-      statusEl.textContent = statusText;
+    setStatus(statusText, wasAligned);
+  };
+
+  const drawCamera = (time) => {
+    if (!THREE || !orientation) return;
+    const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+    target = orientationQuaternion(THREE, orientation, angle);
+    view = view ? view.slerp(target, 0.18) : target;
+    const h = lookHeading(THREE, view);
+    if (h === null) {
+      wasAligned = false;
+      setStatus('Hold your phone upright', false);
+    } else {
+      applyDialAndText(h);
     }
+    arScene?.render(view, wasAligned, time);
   };
 
   const startCompassSmoothingLoop = () => {
     if (compassRafId != null) cancelAnimationFrame(compassRafId);
-    const step = () => {
+    const step = (time) => {
       if (!sensorActive) {
         compassRafId = null;
         return;
       }
-      if (activeDeviceHeading !== null) {
+      if (camera) {
+        drawCamera(time);
+      } else if (activeDeviceHeading !== null) {
         if (smoothedHeading === null) {
           smoothedHeading = activeDeviceHeading;
         } else {
@@ -223,8 +306,14 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
       heading = 360 - event.alpha + screenAngle;
     }
     if (heading !== null && !Number.isNaN(heading)) {
-      activeDeviceHeading = normalizeDeg(heading);
+      activeDeviceHeading = normalizeDeg(heading + declination);
       noSensor = false;
+      if (typeof event.beta === 'number' && typeof event.gamma === 'number') {
+        // iOS alpha does not start from North, so its compass reading stands in
+        const alpha = typeof event.webkitCompassHeading === 'number' ? 360 - event.webkitCompassHeading : event.alpha;
+        // alpha counts anticlockwise, so the correction is taken away
+        orientation = { alpha: alpha - declination, beta: event.beta, gamma: event.gamma };
+      }
     }
   };
 
@@ -265,7 +354,7 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
     startCompassSmoothingLoop();
   } else if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
     askPermission().then((granted) => {
-      if (!dial?.isConnected || sensorActive) return;
+      if (!statusEl?.isConnected || sensorActive) return;
       if (granted) startSensor();
       else if (!needsPermission) {
         needsPermission = true;
@@ -275,6 +364,57 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
   } else {
     startSensor();
   }
+
+  root.querySelectorAll('[data-qibla-mode]').forEach((button) => button.addEventListener('click', () => {
+    const mode = button.dataset.qiblaMode;
+    if (mode === (state.qiblaMode || 'basic')) return;
+    cleanupQiblaSensors();
+    updateState((s) => { s.qiblaMode = mode; });
+  }));
+
+  if (!camera) return;
+
+  const leaveCamera = () => {
+    showToast('Camera could not be opened');
+    cleanupQiblaSensors();
+    updateState((s) => { s.qiblaMode = 'basic'; });
+  };
+
+  const openCamera = async () => {
+    if (!video.isConnected || cameraPending) return;
+    if (!cameraStream) {
+      const request = cameraRequest;
+      cameraPending = true;
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      } catch {
+        if (request === cameraRequest) leaveCamera();
+        return;
+      }
+      if (request !== cameraRequest || document.hidden) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (request === cameraRequest) cameraPending = false;
+        return;
+      }
+      cameraPending = false;
+      cameraStream = stream;
+    }
+    // the page may have been drawn again while the camera was opening
+    const screenVideo = document.getElementById('qibla-video');
+    if (screenVideo) screenVideo.srcObject = cameraStream;
+  };
+
+  resumeCamera = openCamera;
+  openCamera();
+
+  import('../vendor/three.module.min.js').then((module) => {
+    if (!canvas.isConnected) return;
+    THREE = module;
+    arScene = createQiblaScene(THREE, canvas, qibla.bearing);
+  }).catch(() => {
+    if (canvas.isConnected) showToast('3D view is not supported on this device');
+  });
 }
 
 function waitingText(qibla) {

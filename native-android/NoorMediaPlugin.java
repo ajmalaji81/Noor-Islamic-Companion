@@ -19,6 +19,7 @@ import org.json.JSONObject;
 import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.VibrationEffect;
+import android.hardware.GeomagneticField;
 import android.os.Vibrator;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -87,6 +88,20 @@ public class NoorMediaPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), media);
         else vibrator.vibrate(pattern, -1, media);
         call.resolve();
+    }
+
+    /** Degrees from magnetic north to true north at this place, for the compass. */
+    @PluginMethod
+    public void declination(PluginCall call) {
+        Double lat = call.getDouble("lat");
+        Double lng = call.getDouble("lng");
+        if (lat == null || lng == null) {
+            call.reject("no-place");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("degrees", new GeomagneticField(lat.floatValue(), lng.floatValue(), 0, System.currentTimeMillis()).getDeclination());
+        call.resolve(result);
     }
 
     /** A month of prayer times, quotes and the tasbih, for the home screen widgets. */

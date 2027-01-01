@@ -66,6 +66,26 @@ assert.ok(dubaiQibla.bearing > 250 && dubaiQibla.bearing < 265, `Dubai Qibla bea
 const londonQibla = getQiblaInfo(51.5072, -0.1276);
 assert.ok(londonQibla.bearing > 115 && londonQibla.bearing < 125, `London Qibla bearing=${londonQibla.bearing}`);
 const nyQibla = getQiblaInfo(40.7128, -74.006);
+
+// 3D Qibla view: the camera's heading, and where the Kaaba lands on screen
+{
+  const THREE = await import('../js/vendor/three.module.min.js');
+  const { orientationQuaternion, lookHeading, groundPoint } = await import('../js/qibla-ar.js');
+  const look = (alpha, beta, gamma = 0) => orientationQuaternion(THREE, { alpha, beta, gamma });
+  const near = (a, b) => assert.ok(Math.abs(((a - b + 540) % 360) - 180) < 0.01, `${a} is not ${b}`);
+  near(lookHeading(THREE, look(0, 90)), 0);
+  near(lookHeading(THREE, look(270, 90)), 90);
+  near(lookHeading(THREE, look(270, 89)), lookHeading(THREE, look(270, 91)));
+  assert.equal(lookHeading(THREE, look(0, 0)), null);
+  const screenX = (bearing) => {
+    const camera = new THREE.PerspectiveCamera(63, 3 / 4, 0.1, 100);
+    camera.quaternion.copy(look(270, 90)); // facing east
+    camera.updateMatrixWorld();
+    return groundPoint(THREE, bearing, 14).project(camera).x;
+  };
+  assert.ok(Math.abs(screenX(90)) < 0.001);
+  assert.ok(screenX(100) > 0 && screenX(80) < 0);
+}
 assert.ok(nyQibla.bearing > 55 && nyQibla.bearing < 65, `NY Qibla bearing=${nyQibla.bearing}`);
 
 // 3. Verify Hijri date output

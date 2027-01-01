@@ -73,6 +73,12 @@ if (fs.existsSync(main)) {
   addPermission('SCHEDULE_EXACT_ALARM', ' android:maxSdkVersion="32"');
   addPermission('RECEIVE_BOOT_COMPLETED');
   addPermission('WAKE_LOCK');
+  // the 3D Qibla view
+  addPermission('CAMERA');
+  manifest = fs.readFileSync(manifestUrl, 'utf8');
+  if (!manifest.includes('android.hardware.camera')) {
+    fs.writeFileSync(manifestUrl, manifest.replace('</manifest>', '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>'));
+  }
   // without these the app cannot read GPS and distances come from the chosen city's centre
   addPermission('ACCESS_COARSE_LOCATION');
   addPermission('ACCESS_FINE_LOCATION');
