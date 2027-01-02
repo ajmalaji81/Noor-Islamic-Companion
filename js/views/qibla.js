@@ -104,24 +104,32 @@ export function renderQiblaView({ state }) {
         </div>
       </div>
 
+      ${camera ? `
+      <div class="qibla-ar">
+        <video id="qibla-video" autoplay muted playsinline></video>
+        <canvas id="qibla-ar-canvas"></canvas>
+        <div class="qibla-ar-top">
+          <button type="button" class="qibla-ar-close" data-qibla-mode="basic" aria-label="Close 3D Camera">✕</button>
+          <div class="compass-status" id="qibla-align-status">${statusText}</div>
+        </div>
+        <div class="qibla-ar-turn" id="qibla-turn" aria-hidden="true"></div>
+        <div class="qibla-ar-info">
+          <strong>🕋 <span>Kaaba</span> • <span>${qibla.distanceKm.toLocaleString()} km</span></strong>
+          <span>Point your phone ahead and follow the blue line.</span>
+        </div>
+      </div>
+      ` : ''}
+
       <div class="two-col-layout">
         <section class="card compass-card">
-          <div class="compass-status ${isAligned ? 'is-aligned' : ''}" id="qibla-align-status">
-            ${statusText}
-          </div>
+          ${camera ? '' : `<div class="compass-status ${isAligned ? 'is-aligned' : ''}" id="qibla-align-status">${statusText}</div>`}
 
           <div class="segmented" role="group" aria-label="Qibla view">
             <button type="button" data-qibla-mode="basic" class="${camera ? '' : 'is-active'}" aria-pressed="${!camera}">Basic Compass</button>
             <button type="button" data-qibla-mode="camera" class="${camera ? 'is-active' : ''}" aria-pressed="${camera}">3D Camera</button>
           </div>
 
-          ${camera ? `
-          <div class="qibla-ar">
-            <video id="qibla-video" autoplay muted playsinline></video>
-            <canvas id="qibla-ar-canvas"></canvas>
-          </div>
-          <small class="muted-label">Hold your phone upright and follow the line. Nothing is recorded.</small>
-          ` : `
+          ${camera ? '' : `
           <div class="compass-stage">
             <svg viewBox="0 0 320 320" class="compass-svg" aria-label="Qibla Compass">
               <defs>
@@ -206,6 +214,7 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
   const camera = state.qiblaMode === 'camera';
   const video = root.querySelector('#qibla-video');
   const canvas = root.querySelector('#qibla-ar-canvas');
+  const turnEl = root.querySelector('#qibla-turn');
   let target = null;
   let view = null; // smoothed camera direction
   let THREE = null;
@@ -251,6 +260,8 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
       : `Turn ${relative <= 180 ? 'Right' : 'Left'} ${Math.round(diff)}° toward Qibla`;
 
     setStatus(statusText, wasAligned);
+    // a big pointer for when the line is out of the picture
+    if (turnEl) turnEl.dataset.side = diff > 30 ? (relative <= 180 ? 'right' : 'left') : '';
   };
 
   const drawCamera = (time) => {
@@ -387,7 +398,7 @@ export function bindQiblaEvents({ root, state, detectGpsLocation, showToast, rer
       cameraPending = true;
       let stream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       } catch {
         if (request === cameraRequest) leaveCamera();
         return;

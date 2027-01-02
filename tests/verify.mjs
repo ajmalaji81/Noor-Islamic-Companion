@@ -76,7 +76,8 @@ const nyQibla = getQiblaInfo(40.7128, -74.006);
   near(lookHeading(THREE, look(0, 90)), 0);
   near(lookHeading(THREE, look(270, 90)), 90);
   near(lookHeading(THREE, look(270, 89)), lookHeading(THREE, look(270, 91)));
-  assert.equal(lookHeading(THREE, look(0, 0)), null);
+  near(lookHeading(THREE, look(270, 0)), 90); // lying flat
+  assert.equal(lookHeading(THREE, look(0, 135)), null); // tipped back towards the ceiling
   const screenX = (bearing) => {
     const camera = new THREE.PerspectiveCamera(63, 3 / 4, 0.1, 100);
     camera.quaternion.copy(look(270, 90)); // facing east

@@ -6,7 +6,8 @@
 const EYE = 1.5;
 const FAR_END = 14; // metres from the user to the Kaaba marker
 const GOLD = 0xf0bf55;
-const GREEN = 0x2fd38a;
+const BLUE = 0x1a73e8; // the line, clear against floors, walls and sky
+const GREEN = 0x1e9e4a;
 const RAD = Math.PI / 180;
 
 /** Where the back camera looks, from the deviceorientation angles (degrees) */
@@ -16,11 +17,15 @@ export function orientationQuaternion(THREE, { alpha, beta, gamma }, screenAngle
   return q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -screenAngle * RAD));
 }
 
-/** Compass heading of the camera, or null when it points too far at the floor or sky */
+/**
+ * Compass heading the user faces. The camera's direction and the top of the screen are added,
+ * so it holds both upright and flat; null when the phone is tipped back towards the ceiling.
+ */
 export function lookHeading(THREE, quaternion) {
-  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion);
-  if (Math.hypot(f.x, f.z) < 0.3) return null;
-  return (Math.atan2(f.x, -f.z) / RAD + 360) % 360;
+  const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion)
+    .add(new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion));
+  if (Math.hypot(ahead.x, ahead.z) < 0.3) return null;
+  return (Math.atan2(ahead.x, -ahead.z) / RAD + 360) % 360;
 }
 
 /** A point on the ground, `distance` metres towards the compass bearing */
@@ -39,29 +44,28 @@ export function createQiblaScene(THREE, canvas, bearing) {
   path.rotation.y = -bearing * RAD;
   scene.add(path);
 
-  const paint = (color, opacity = 1) => new THREE.MeshBasicMaterial({
-    color, opacity, transparent: opacity < 1, side: THREE.DoubleSide, depthWrite: opacity === 1
-  });
-  const glow = paint(GOLD, 0.35);
-  const solid = paint(GOLD);
+  const paint = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  const line = paint(BLUE);
+  const white = paint(0xffffff);
 
+  // from under the user's feet to the Kaaba, so it shows even when the phone looks down
   const strip = (width, material, lift) => {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, FAR_END - 0.8), material);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, FAR_END), material);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(0, -EYE + lift, -(FAR_END + 0.8) / 2);
+    mesh.position.set(0, -EYE + lift, -FAR_END / 2);
     path.add(mesh);
   };
-  strip(0.5, glow, 0);
-  strip(0.09, solid, 0.01);
+  strip(0.72, white, 0);
+  strip(0.56, line, 0.01);
 
-  // arrow heads that travel towards the Kaaba
+  // white arrow heads that travel towards the Kaaba
   const arrow = new THREE.BufferGeometry().setFromPoints([
-    [0, -0.4], [0.34, 0.05], [0.34, 0.3], [0, -0.1], [-0.34, 0.3], [-0.34, 0.05]
+    [0, -0.3], [0.22, 0], [0.22, 0.2], [0, -0.1], [-0.22, 0.2], [-0.22, 0]
   ].map(([x, z]) => new THREE.Vector3(x, 0, z)));
   arrow.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5]);
-  const arrows = Array.from({ length: 7 }, () => {
-    const mesh = new THREE.Mesh(arrow, solid);
-    mesh.position.y = -EYE + 0.03;
+  const arrows = Array.from({ length: 10 }, () => {
+    const mesh = new THREE.Mesh(arrow, white);
+    mesh.position.y = -EYE + 0.02;
     path.add(mesh);
     return mesh;
   });
@@ -75,8 +79,8 @@ export function createQiblaScene(THREE, canvas, bearing) {
     edges.position.y = y;
     kaaba.add(edges);
   };
-  block(1.5, 1.6, 1.5, 0x14181a, 0.8);
-  block(1.56, 0.16, 1.56, GOLD, 1.25);
+  block(2.2, 2.4, 2.2, 0x14181a, 1.2);
+  block(2.28, 0.24, 2.28, GOLD, 1.85);
   kaaba.position.set(0, -EYE, -FAR_END);
   path.add(kaaba);
 
@@ -90,10 +94,9 @@ export function createQiblaScene(THREE, canvas, bearing) {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
       }
-      solid.color.setHex(aligned ? GREEN : GOLD);
-      glow.color.setHex(aligned ? GREEN : GOLD);
+      line.color.setHex(aligned ? GREEN : BLUE);
       arrows.forEach((mesh, i) => {
-        mesh.position.z = -(1.5 + ((i * 1.6 + timeMs * 0.0016) % (7 * 1.6)));
+        mesh.position.z = -(0.8 + ((i * 1.2 + timeMs * 0.0016) % (10 * 1.2)));
       });
       camera.quaternion.copy(quaternion);
       renderer.render(scene, camera);
