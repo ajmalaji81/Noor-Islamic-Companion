@@ -75,6 +75,14 @@ function shortestAngleDiff(fromDeg, toDeg) {
   return ((toDeg - fromDeg + 540) % 360) - 180;
 }
 
+function modeSwitch(camera) {
+  return `
+          <div class="segmented" role="group" aria-label="Qibla view">
+            <button type="button" data-qibla-mode="basic" class="${camera ? '' : 'is-active'}" aria-pressed="${!camera}">Basic Compass</button>
+            <button type="button" data-qibla-mode="camera" class="${camera ? 'is-active' : ''}" aria-pressed="${camera}">3D Camera</button>
+          </div>`;
+}
+
 export function renderQiblaView({ state }) {
   const camera = state.qiblaMode === 'camera';
   const qibla = getQiblaInfo(state.location.lat, state.location.lng);
@@ -114,6 +122,7 @@ export function renderQiblaView({ state }) {
         </div>
         <div class="qibla-ar-turn" id="qibla-turn" aria-hidden="true"></div>
         <div class="qibla-ar-info">
+          ${modeSwitch(camera)}
           <strong>🕋 <span>Kaaba</span> • <span>${qibla.distanceKm.toLocaleString()} km</span></strong>
           <span>Point your phone ahead and follow the blue line.</span>
         </div>
@@ -124,10 +133,7 @@ export function renderQiblaView({ state }) {
         <section class="card compass-card">
           ${camera ? '' : `<div class="compass-status ${isAligned ? 'is-aligned' : ''}" id="qibla-align-status">${statusText}</div>`}
 
-          <div class="segmented" role="group" aria-label="Qibla view">
-            <button type="button" data-qibla-mode="basic" class="${camera ? '' : 'is-active'}" aria-pressed="${!camera}">Basic Compass</button>
-            <button type="button" data-qibla-mode="camera" class="${camera ? 'is-active' : ''}" aria-pressed="${camera}">3D Camera</button>
-          </div>
+          ${camera ? '' : modeSwitch(camera)}
 
           ${camera ? '' : `
           <div class="compass-stage">
@@ -153,9 +159,13 @@ export function renderQiblaView({ state }) {
                 <g transform="rotate(${qibla.bearing} 160 160)">
                   <line x1="160" y1="160" x2="160" y2="48" stroke="#d8ac54" stroke-width="4" stroke-linecap="round" />
                   <polygon points="160,34 150,58 170,58" fill="#d8ac54" />
-                  <!-- Kaaba Icon at Tip -->
-                  <rect x="149" y="58" width="22" height="22" rx="4" fill="#172521" stroke="#d8ac54" stroke-width="2" />
-                  <line x1="151" y1="65" x2="169" y2="65" stroke="#d8ac54" stroke-width="2" />
+                  <!-- Kaaba Icon at Tip, drawn as a cube -->
+                  <polygon points="160,54 174,61 160,68 146,61" fill="#4a5a55" />
+                  <polygon points="146,61 160,68 160,86 146,79" fill="#24332e" />
+                  <polygon points="160,68 174,61 174,79 160,86" fill="#0d1513" />
+                  <polygon points="146,65 160,72 160,75.5 146,68.5" fill="#f0bf55" />
+                  <polygon points="160,72 174,65 174,68.5 160,75.5" fill="#b9882c" />
+                  <path d="M160 54 174 61 174 79 160 86 146 79 146 61Z M146 61 160 68 174 61 M160 68V86" fill="none" stroke="#d8ac54" stroke-width="1" stroke-linejoin="round" />
                 </g>
               </g>
 

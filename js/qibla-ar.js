@@ -71,16 +71,20 @@ export function createQiblaScene(THREE, canvas, bearing) {
   });
 
   const kaaba = new THREE.Group();
-  const block = (w, h, d, color, y) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), paint(color));
-    mesh.position.y = y;
+  // each face has its own shade, so the corners read as a solid without any lamps
+  const block = (w, h, d, [front, side, top], x, y, z) => {
+    const faces = [side, side, top, side, front, front].map(paint);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), faces);
+    mesh.position.set(x, y, z);
     kaaba.add(mesh);
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: GOLD }));
-    edges.position.y = y;
+    edges.position.copy(mesh.position);
     kaaba.add(edges);
   };
-  block(2.2, 2.4, 2.2, 0x14181a, 1.2);
-  block(2.28, 0.24, 2.28, GOLD, 1.85);
+  const gold = [GOLD, 0xb9882c, 0xffdc8a];
+  block(2.2, 2.4, 2.2, [0x2a3035, 0x0e1113, 0x47525a], 0, 1.2, 0);
+  block(2.28, 0.24, 2.28, gold, 0, 1.85, 0);
+  block(0.5, 0.95, 0.08, gold, 0.4, 0.6, 1.12); // the door
   kaaba.position.set(0, -EYE, -FAR_END);
   path.add(kaaba);
 
@@ -98,13 +102,14 @@ export function createQiblaScene(THREE, canvas, bearing) {
       arrows.forEach((mesh, i) => {
         mesh.position.z = -(0.8 + ((i * 1.2 + timeMs * 0.0016) % (10 * 1.2)));
       });
+      kaaba.rotation.y = timeMs * 0.0006; // turns slowly, showing its sides
       camera.quaternion.copy(quaternion);
       renderer.render(scene, camera);
     },
     dispose() {
       scene.traverse((node) => {
         node.geometry?.dispose();
-        node.material?.dispose();
+        [node.material].flat().forEach((material) => material?.dispose());
       });
       renderer.dispose();
       renderer.forceContextLoss();

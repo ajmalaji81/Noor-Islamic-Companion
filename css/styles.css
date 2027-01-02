@@ -1042,6 +1042,17 @@ a {
   content: '→';
 }
 
+.qibla-ar-info .segmented {
+  justify-self: center;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: transparent;
+}
+
+.qibla-ar-info .segmented button {
+  color: #ffffff;
+}
+
 .qibla-ar-info {
   position: absolute;
   left: 14px;

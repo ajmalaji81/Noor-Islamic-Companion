@@ -78,7 +78,7 @@ function createDefaultState() {
     theme: 'light',
     companion: 'girl',
     activeView: 'home',
-    qiblaMode: 'basic', // or 'camera' for the 3D view
+    qiblaMode: 'basic', // or 'camera' for the 3D view, until Qibla is left
     location: defaultPlace,
     autoLocation: true,
     savedPlaces: savedDefaults,
@@ -172,6 +172,7 @@ function loadState() {
 let state = loadState();
 if (state.activeView === 'prayers') state.activeView = 'settings';
 if (state.activeView === 'salah') state.activeView = 'rakat';
+state.qiblaMode = 'basic'; // Qibla always opens on the compass
 initLanguage(state.appLanguage);
 let toastTimer = null;
 let lastRenderedPrayerDay = '';
@@ -262,6 +263,7 @@ function navigate(viewId) {
   if (!NAV_ITEMS.some((n) => n.id === viewId)) return;
   if (state.activeView === 'qibla' && viewId !== 'qibla') {
     cleanupQiblaSensors();
+    state.qiblaMode = 'basic';
   }
   if (viewId === 'quran') showSurahList();
   if (viewId === 'duas') showDuaList();
@@ -317,6 +319,12 @@ function hideAlarmModal() {
 window.noorBack = () => {
   if (document.getElementById('alarm-modal')?.classList.contains('is-open')) {
     document.getElementById('btn-alarm-dismiss')?.click();
+    return true;
+  }
+  // Back leaves the camera screen for the compass
+  const closeCamera = document.querySelector('.qibla-ar-close');
+  if (closeCamera) {
+    closeCamera.click();
     return true;
   }
   if (prompt) {
